@@ -12,7 +12,7 @@ langchain-huggingface==1.2.3
 langchain-openai>=1.6.7,<2.0
 langchain-pinecone>=0.2.0
 langgraph>=1.2.21
-pinecone>=7.0.0
+pinecone>=10.3.0
 sentence-transformers==6.3.0
 psycopg2-binary>=2.9.13
 pgvector>=0.4.1
