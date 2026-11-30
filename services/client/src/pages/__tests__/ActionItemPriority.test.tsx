@@ -72,7 +72,7 @@ describe('persistent global Priority planning', () => {
       is_priority: true,
     });
     expect(
-      screen.getByRole('checkbox', { name: 'Priority only' }),
+      screen.getByRole('button', { name: 'Priority only' }),
     ).toBeDisabled();
     marked = true;
     await act(async () =>
@@ -80,7 +80,7 @@ describe('persistent global Priority planning', () => {
     );
     await waitFor(() =>
       expect(
-        screen.getByRole('checkbox', { name: 'Priority only' }),
+        screen.getByRole('button', { name: 'Priority only' }),
       ).toBeEnabled(),
     );
     expect(screen.getByText('Priority', { exact: true })).toBeVisible();
@@ -110,7 +110,7 @@ describe('persistent global Priority planning', () => {
     await screen.findByRole('alert');
     await waitFor(() =>
       expect(
-        screen.getByRole('checkbox', { name: 'Priority only' }),
+        screen.getByRole('button', { name: 'Priority only' }),
       ).toBeEnabled(),
     );
     expect(api.actionItems.update).toHaveBeenCalledTimes(1);
@@ -136,7 +136,7 @@ describe('persistent global Priority planning', () => {
       initialEntries: ['/action-items'],
     });
     await screen.findByRole('button', { name: 'Task 1' });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Priority only' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Priority only' }));
     await waitFor(() =>
       expect(api.actionItemQueue.list).toHaveBeenLastCalledWith(
         expect.objectContaining({ priority_only: true, offset: 0 }),
@@ -152,15 +152,15 @@ describe('persistent global Priority planning', () => {
       screen.queryByRole('button', { name: 'Clear filters' }),
     ).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Active filters')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Priority only' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Priority only' }));
     await waitFor(() =>
       expect(api.actionItemQueue.list).toHaveBeenLastCalledWith(
         expect.not.objectContaining({ priority_only: true }),
       ),
     );
     expect(
-      screen.getByRole('checkbox', { name: 'Priority only' }),
-    ).not.toBeChecked();
+      screen.getByRole('button', { name: 'Priority only' }),
+    ).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('counts only advanced filters and clears Priority together with those filters', async () => {
@@ -192,8 +192,8 @@ describe('persistent global Priority planning', () => {
       expect.not.objectContaining({ priority_only: true }),
     );
     expect(
-      screen.getByRole('checkbox', { name: 'Priority only' }),
-    ).not.toBeChecked();
+      screen.getByRole('button', { name: 'Priority only' }),
+    ).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('marks Epic children and clamps the last filtered page after unmarking', async () => {
@@ -235,7 +235,7 @@ describe('persistent global Priority planning', () => {
       expect.objectContaining({ priority_only: true, offset: 0 }),
     );
     expect(
-      screen.getByRole('checkbox', { name: 'Priority only' }),
-    ).toBeChecked();
+      screen.getByRole('button', { name: 'Priority only' }),
+    ).toHaveAttribute('aria-pressed', 'true');
   });
 });
