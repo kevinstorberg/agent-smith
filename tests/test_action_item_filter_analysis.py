@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from services.meetings import action_item_filter as filtering
@@ -60,6 +62,21 @@ async def test_action_item_filter_real_tool_loop_receives_full_original_records(
     )
     assert "TAIL-FULL-ORIGINAL-DESCRIPTION" in str(instance.seen)
     assert "TAIL-FULL-RATIONALE" in str(instance.seen)
+
+
+@pytest.mark.asyncio
+async def test_filter_receives_same_granola_owner_and_suppresses_other_owners_work(model):
+    snapshot = {**SNAPSHOT, "provider": "granola", "metadata": {
+        "owner": {"name": "Morgan", "email": " Morgan@Example.test "},
+    }}
+    window = filtering.windows(snapshot, [NEW], [], {"0": []})[0]
+    instance = model(call("filter_action_items", items=[decision(actionable=False)]))
+    result = await filtering.analyze_window(snapshot, window)
+    messages = instance.seen[0]
+    data = json.loads(messages[1].content.split("\n", 1)[1])
+    assert data["meeting_owner"] == {"name": "Morgan", "email": "morgan@example.test"}
+    assert "Set actionable=false for another person's work" in messages[0].content
+    assert filtering.reduce_decisions([NEW], [], [result])["keep"] == []
 
 
 @pytest.mark.asyncio

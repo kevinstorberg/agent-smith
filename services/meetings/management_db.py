@@ -69,7 +69,8 @@ def _speaker_groups(cur, meeting_id: str) -> list[dict]:
 
 def _participants(cur, meeting_id: str) -> dict | None:
     cur.execute(
-        """SELECT m.manual_participants, m.participants_revision, m.metadata,d.transcript_hash,d.transcript_status,
+        """SELECT m.provider, m.manual_participants, m.participants_revision, m.metadata,
+           d.snapshot->'metadata' AS transcript_metadata,d.transcript_hash,d.transcript_status,
            d.speaker_status,d.speaker_artifact,d.speaker_attempts,d.speaker_error,d.speaker_next_attempt_at,
            d.meeting_id IS NOT NULL AS enrolled,
            coalesce(d.claim_until > clock_timestamp(), false) AS memory_running,
@@ -84,7 +85,7 @@ def _participants(cur, meeting_id: str) -> dict | None:
     from services.meetings.participants_db import effective_speakers
 
     snapshot = {"id": meeting_id, "manual_participants": [person for person in row["manual_participants"] if not person.get("segment_id")],
-                "metadata": row["metadata"]}
+                "provider": row["provider"], "metadata": row["metadata"], "transcript_metadata": row["transcript_metadata"]}
     effective = effective_speakers(cur, snapshot, [{"id": group["key"], "speaker": group["speaker"], "text": group["sample"]} for group in speakers])
     assignments = {entry["speaker_key"]: entry for entry in row["manual_participants"] if entry.get("speaker_key")}
     for group in speakers:

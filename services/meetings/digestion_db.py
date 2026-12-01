@@ -238,7 +238,8 @@ def get_transcript(meeting_id: str, *, limit: int = 100, offset: int = 0) -> dic
         raise ValueError("Transcript limit must be 1-200 and offset nonnegative")
     with _cursor() as cur:
         cur.execute(
-            """SELECT m.id, m.manual_participants, m.metadata, transcript_status, error_type, captured_at, transcript_hash,speaker_artifact,claim_until > clock_timestamp() AS running,
+            """SELECT m.id, m.provider, m.manual_participants, m.metadata, d.snapshot->'metadata' AS transcript_metadata,
+               transcript_status, error_type, captured_at, transcript_hash,speaker_artifact,claim_until > clock_timestamp() AS running,
                CASE WHEN transcript_status = 'ready' THEN jsonb_array_length(transcript->'segments') ELSE 0 END AS total,
                CASE WHEN transcript_status = 'ready' THEN
                  (SELECT coalesce(jsonb_agg(segment ORDER BY position), '[]'::jsonb)

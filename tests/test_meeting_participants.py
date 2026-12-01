@@ -24,6 +24,62 @@ def test_explicit_named_speakers_reuse_one_normalized_email_across_meetings():
     assert person["identity_scope"] == "email"
 
 
+def granola_snapshot(owner=None):
+    return {**snapshot(), "provider": "granola", "metadata": {
+        "owner": owner if owner is not None else {"name": "Morgan", "email": " Morgan@Example.test "},
+    }}
+
+
+def test_granola_me_resolves_to_each_note_owner_without_rewriting_speaker_metadata():
+    segments = [segment(0, source="microphone", attribution="me"),
+                segment(1, source="microphone", attribution="me", name="Me"),
+                segment(2, source="speaker", attribution="them"), segment(3, source="microphone")]
+    original = [dict(s["speaker"]) for s in segments]
+    person = meeting_participants(granola_snapshot(), segments)[0]
+    assert person == {**email_participant("morgan@example.test", "Morgan"),
+                      "identity_source": "granola_owner", "segment_ids": ["segment-0", "segment-1"]}
+    other = meeting_participants(granola_snapshot({"name": "Riley", "email": "riley@example.test"}), segments)[0]
+    assert other["id"] != person["id"] and other["email"] == "riley@example.test"
+    assert [s["speaker"] for s in segments] == original
+
+
+@pytest.mark.parametrize("meeting", [
+    granola_snapshot({}), granola_snapshot({"name": "Morgan"}),
+    granola_snapshot({"name": "Morgan", "email": "invalid"}),
+    {**granola_snapshot(), "provider": "other"},
+])
+def test_granola_me_requires_a_verified_note_owner_email_and_provider(meeting):
+    assert meeting_participants(meeting, [segment(0, source="microphone", attribution="me")]) == []
+
+
+def test_granola_owner_does_not_override_explicit_speakers_or_manual_assignments():
+    segments = [segment(0, source="microphone", attribution="me"),
+                segment(1, source="microphone", attribution="me", name="Riley", email="riley@example.test"),
+                segment(2, source="microphone", attribution="me", name="Riley")]
+    meeting = {**granola_snapshot(), "manual_participants": [
+        {"name": "Guest", "email": "guest@example.test", "speaker_key": speaker_key(segments[0]["speaker"])},
+    ]}
+    people = meeting_participants(meeting, segments)
+    assert [p["display_name"] for p in people] == ["Guest", "Riley", "Riley"]
+    assert people[0]["identity_source"] == "manual_assignment"
+    assert all(p["identity_source"] != "granola_owner" for p in people)
+
+
+def test_explicit_granola_me_takes_precedence_over_historical_model_guesses():
+    meeting = {**granola_snapshot(), "statement_attributions": [
+        {"segment_id": "segment-0", "name": "Wrong", "email": "wrong@example.test", "confidence": "high"},
+    ]}
+    assert meeting_participants(meeting, [segment(0, source="microphone", attribution="me")])[0]["email"] == "morgan@example.test"
+
+
+def test_granola_me_uses_captured_owner_instead_of_a_later_note_owner():
+    meeting = {**granola_snapshot({"name": "Riley", "email": "riley@example.test"}),
+               "transcript_metadata": {"owner": {"name": "Morgan", "email": "morgan@example.test"}}}
+    segments = [segment(0, source="microphone", attribution="me")]
+    assert meeting_participants(meeting, segments)[0]["email"] == "morgan@example.test"
+    assert meeting_participants({**meeting, "transcript_metadata": {}}, segments) == []
+
+
 def test_email_participant_matches_meeting_identity_and_normalizes_display_name():
     direct = email_participant(" Alice+Meetings@Example.com ", " Alice ")
     inferred = meeting_participants(snapshot(), [segment(0, email="alice+meetings@example.com", name="Alice")])[0]

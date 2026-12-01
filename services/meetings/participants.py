@@ -37,6 +37,18 @@ def email_participant(email: str, display_name: str = "") -> dict:
     return _participant(f"email:{normalized}", _text(display_name) or normalized, normalized, "email")
 
 
+def granola_note_owner(snapshot: dict) -> dict | None:
+    if snapshot.get("provider") != "granola":
+        return None
+    # SNAPSHOT: transcript attribution belongs to the owner at capture, even if the note is later transferred.
+    metadata = snapshot.get("transcript_metadata", snapshot.get("metadata")) or {}
+    owner = metadata.get("owner") or {}
+    email = _email(owner.get("email"))
+    if email is None:
+        return None
+    return {"name": _text(owner.get("name")) or email, "email": email}
+
+
 def speaker_key(speaker: dict) -> str:
     if not isinstance(speaker, dict):
         raise ValueError("Speaker must be an object")
@@ -136,6 +148,7 @@ def _speaker_participant(meeting_id: str, speaker: dict, roster: dict, override:
 
 def meeting_participants(snapshot: dict, segments: list[dict]) -> list[dict]:
     meeting_id = str(UUID(snapshot["id"]))
+    owner = granola_note_owner(snapshot)
     overrides, statements, roster = _manual_roster(snapshot, segments)
     for attendee in snapshot.get("metadata", {}).get("attendees", []):
         name, email = _text(attendee.get("name")), _email(attendee.get("email"))
@@ -151,6 +164,10 @@ def meeting_participants(snapshot: dict, segments: list[dict]) -> list[dict]:
         named = _text(speaker.get("name"))
         provider_identity = bool(_email(speaker.get("email")) or named and named.casefold() not in _UNNAMED
                                  and not re.fullmatch(r"speaker[ _-]*\d+", named, re.IGNORECASE))
+        if (owner and not override and not provider_identity
+                and speaker.get("source") == "microphone" and speaker.get("attribution") == "me"):
+            participant = {**email_participant(owner["email"], owner["name"]), "identity_source": "granola_owner"}
+            provider_identity = True
         generated = automatic.get(segment["id"])
         if generated and not override and not provider_identity:
             identified = {"name": generated["name"], "email": generated.get("email"), "source": "statement_attribution"}

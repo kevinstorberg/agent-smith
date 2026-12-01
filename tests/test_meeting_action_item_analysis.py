@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import json
 
 import pytest
 from pydantic import ValidationError
@@ -58,6 +59,22 @@ async def test_real_tool_loop_proposes_only_and_keeps_review_context(model):
     assert result["items"][0]["changes"] == NEW["changes"]
     assert instance.tool_names == ["stage_action_items"]
     assert "Keep the manual notes" in str(instance.seen)
+
+
+@pytest.mark.asyncio
+async def test_action_item_model_receives_granola_me_identity_and_personal_ownership_policy(model):
+    snapshot = {**SNAPSHOT, "provider": "granola", "metadata": {
+        "owner": {"name": "Morgan", "email": " Morgan@Example.test "},
+    }}
+    instance = model(call("stage_action_items", items=[NEW]))
+    result = await analyze_action_items(snapshot, [], [], [])
+    messages = instance.seen[0]
+    data = json.loads(messages[1].content.split("\n", 1)[1])
+    assert data["meeting_owner"] == {"name": "Morgan", "email": "morgan@example.test"}
+    assert data["summary_window"] == [{"id": "summary-0", "text": SUMMARY}]
+    assert "Exclude other people's commitments and ambiguous ownership" in messages[0].content
+    assert "'me' refers to meeting_owner" in messages[0].content
+    assert result["items"][0]["changes"] == NEW["changes"]
 
 
 @pytest.mark.asyncio

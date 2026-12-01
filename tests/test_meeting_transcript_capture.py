@@ -8,7 +8,7 @@ from datetime import timedelta
 
 import pytest
 
-from services.meetings import db, digestion, digestion_db
+from services.meetings import db, digestion, digestion_db, management_db
 from services.meetings.config import load_source_config
 from services.meetings.types import InvalidCursorError, MeetingProviderError, TranscriptPage, TranscriptSegment
 from tests.conftest import clean_meeting_rows
@@ -89,6 +89,33 @@ async def test_capture_two_pages_snapshots_same_version_and_replay_makes_no_more
 
     assert await digestion.capture_transcripts(config.name) == {"outcome": "idle"}
     assert provider.page_calls == [None, "next"] and len(provider.configs) == 1
+
+
+@pytest.mark.asyncio
+async def test_imported_granola_me_is_identified_without_mutating_or_recapturing_transcript(pending, provider, monkeypatch):
+    config, _, summary = pending
+    config = replace(config, provider="granola")
+    summary = replace(summary, metadata={"owner": {"name": "Morgan", "email": "morgan@example.test"}})
+    monkeypatch.setenv("MEETING_SOURCES_JSON", json.dumps({config.name: {
+        "provider": "granola", "account_key": config.account_key, "api_key_env": "MEETING_SYNC_TEST_KEY",
+    }}))
+    meeting_id = enroll(config, summary)
+    provider.summary = summary
+    raw = TranscriptSegment("I will send the checklist.", {"source": "microphone", "attribution": "me"})
+    provider.pages = {None: TranscriptPage((raw, TranscriptSegment("Thanks.", {"source": "speaker", "attribution": "them"})), None)}
+
+    assert (await digestion.capture_transcripts(config.name))["outcome"] == "ready"
+    stored = digestion_db.get_record(meeting_id)
+    imported = digestion_db.get_transcript(meeting_id)["items"]
+    assert imported[0]["effective_speaker"]["email"] == "morgan@example.test"
+    assert imported[0]["effective_speaker"]["display_name"] == "Morgan"
+    assert imported[0]["effective_speaker"]["source"] == "granola_owner"
+    assert imported[1]["effective_speaker"] is None
+    assert imported[0]["speaker"] == stored["transcript"]["segments"][0]["speaker"] == raw.speaker
+    speakers = management_db.get_participants(meeting_id)["speakers"]
+    assert next(s for s in speakers if s["attribution"] == "me")["effective_speaker"]["email"] == "morgan@example.test"
+    assert (await digestion.capture_transcripts(config.name))["outcome"] == "idle"
+    assert provider.page_calls == [None]
 
 
 @pytest.mark.asyncio
