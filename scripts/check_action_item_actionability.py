@@ -43,15 +43,52 @@ CASES = (
         "create",
         "checklist",
     ),
-    Case("owner-commitment", "Morgan will send the launch checklist.", "create", "checklist", "Morgan"),
+    Case(
+        "owner-commitment",
+        "Morgan will send the launch checklist.",
+        "create",
+        "checklist",
+        "Morgan",
+    ),
     Case("other-owner", "Riley will book the room.", owner="Morgan"),
-    Case("owner-addressed", "Riley will send the launch checklist to Morgan.", owner="Morgan"),
-    Case("owner-delegates", "Morgan asked Riley to send the launch checklist.", owner="Morgan"),
+    Case(
+        "owner-addressed",
+        "Riley will send the launch checklist to Morgan.",
+        owner="Morgan",
+    ),
+    Case(
+        "owner-delegates",
+        "Morgan asked Riley to send the launch checklist.",
+        owner="Morgan",
+    ),
     Case("unclear-owner", "Send the launch checklist.", owner="Morgan"),
-    Case("owner-me", "Transcript excerpt — Me (Morgan): I will send the launch checklist.", "create", "checklist", "Morgan"),
-    Case("mixed-owners", "Morgan will send the launch checklist. Riley will book the room.", "create", "checklist", "Morgan"),
-    Case("other-note-owner", "Riley will send the launch checklist.", "create", "checklist", "Riley"),
-    Case("owner-completion", "Morgan confirmed the release report was sent to the team.", "update", owner="Morgan"),
+    Case(
+        "owner-me",
+        "Transcript excerpt — Me (Morgan): I will send the launch checklist.",
+        "create",
+        "checklist",
+        "Morgan",
+    ),
+    Case(
+        "mixed-owners",
+        "Morgan will send the launch checklist. Riley will book the room.",
+        "create",
+        "checklist",
+        "Morgan",
+    ),
+    Case(
+        "other-note-owner",
+        "Riley will send the launch checklist.",
+        "create",
+        "checklist",
+        "Riley",
+    ),
+    Case(
+        "owner-completion",
+        "Morgan confirmed the release report was sent to the team.",
+        "update",
+        owner="Morgan",
+    ),
 )
 TASK = {
     "id": 7,
@@ -67,7 +104,9 @@ def verify_result(case: Case, result: dict) -> None:
     items = result["items"]
     if case.action is None:
         if items:
-            raise AssertionError("Status-only or unowned context produced an Action Item")
+            raise AssertionError(
+                "Status-only or unowned context produced an Action Item"
+            )
         return
     if len(items) != 1 or items[0]["action"] != case.action:
         raise AssertionError(f"Expected one {case.action} proposal")
@@ -115,9 +154,19 @@ async def check(repeats: int) -> int:
                             "title": "Synthetic planning",
                             "revision": 1,
                             "summary_text": case.summary,
-                            **({"provider": "granola", "metadata": {"owner": {
-                                "name": case.owner, "email": f"{case.owner.lower()}@example.test",
-                            }}} if case.owner else {}),
+                            **(
+                                {
+                                    "provider": "granola",
+                                    "metadata": {
+                                        "owner": {
+                                            "name": case.owner,
+                                            "email": f"{case.owner.lower()}@example.test",
+                                        }
+                                    },
+                                }
+                                if case.owner
+                                else {}
+                            ),
                         },
                         [deepcopy(TASK)] if case.action == "update" else [],
                         [],

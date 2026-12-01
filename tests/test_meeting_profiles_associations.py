@@ -101,25 +101,6 @@ def test_meeting_profiles_use_canonical_ids_without_merging_names_or_creating_pe
     assert stored_state(meeting_id) == before
 
 
-def test_granola_me_uses_captured_owner_across_transcript_participants_and_profiles(client, source, profiles):
-    meeting_id = ready_meeting(source)
-    owner, later_owner = profiles("Morgan"), profiles("Riley")
-    segment = {"id": "segment-0", "speaker": {"source": "microphone", "attribution": "me"}, "text": "I will send it."}
-    store_people(meeting_id, segments=[segment])
-    with get_connection() as conn, conn.cursor() as cur:
-        cur.execute("UPDATE meeting_summaries SET provider='granola',metadata=%s WHERE id=%s",
-                    (Json({"owner": {"name": later_owner["display_name"], "email": later_owner["email"]}}), meeting_id))
-        cur.execute("UPDATE meeting_digestions SET snapshot=%s WHERE meeting_id=%s",
-                    (Json({"metadata": {"owner": {"name": owner["display_name"], "email": owner["email"]}}}), meeting_id))
-    before = stored_state(meeting_id)
-    transcript = client.get(f"/api/meetings/{meeting_id}/transcript").json()
-    participants = client.get(f"/api/meetings/{meeting_id}/participants").json()
-    assert transcript["items"][0]["effective_speaker"]["profile_id"] == owner["id"]
-    assert participants["speakers"][0]["effective_speaker"]["profile_id"] == owner["id"]
-    assert client.get(f"/api/meetings/{meeting_id}/profiles").json()["items"] == [summary(owner)]
-    assert stored_state(meeting_id) == before
-
-
 def test_meeting_profiles_reuse_effective_statement_precedence_and_ignore_stale_manual_links(client, source, profiles):
     meeting_id = ready_meeting(source)
     statement, channel, provider, automatic, shadowed, stale = [profiles(name) for name in

@@ -65,10 +65,16 @@ async def test_action_item_filter_real_tool_loop_receives_full_original_records(
 
 
 @pytest.mark.asyncio
-async def test_filter_receives_same_granola_owner_and_suppresses_other_owners_work(model):
-    snapshot = {**SNAPSHOT, "provider": "granola", "metadata": {
-        "owner": {"name": "Morgan", "email": " Morgan@Example.test "},
-    }}
+async def test_filter_receives_same_granola_owner_and_suppresses_other_owners_work(
+    model,
+):
+    snapshot = {
+        **SNAPSHOT,
+        "provider": "granola",
+        "metadata": {
+            "owner": {"name": "Morgan", "email": " Morgan@Example.test "},
+        },
+    }
     window = filtering.windows(snapshot, [NEW], [], {"0": []})[0]
     instance = model(call("filter_action_items", items=[decision(actionable=False)]))
     result = await filtering.analyze_window(snapshot, window)
