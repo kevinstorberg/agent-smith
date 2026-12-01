@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from services.costs import service
-from services.api.routers.costs import router
+from services.api.routers import costs as costs_router
 from tests.test_costs import NOW
 from tests.test_pinecone_costs_metrics import source
 from services.costs.pinecone_metrics import parse_metrics
@@ -50,8 +50,13 @@ def test_http_polls_only_read_snapshot_and_collector_owns_external_calls(
         )
 
     monkeypatch.setattr(metrics, "collect_metrics", fetch)
+    monkeypatch.setattr(
+        costs_router,
+        "read_pinecone_costs",
+        lambda: service.read_pinecone_costs(NOW + timedelta(minutes=6)),
+    )
     app = FastAPI()
-    app.include_router(router, prefix="/api/costs")
+    app.include_router(costs_router.router, prefix="/api/costs")
     with TestClient(app) as client:
         for _ in range(4):
             result = client.get("/api/costs/pinecone")
