@@ -63,7 +63,7 @@ for (const scale of [1, 2]) {
       page.getByRole('button', { name: 'Task 1', exact: true }),
     ).toBeEnabled();
     if (scale === 2) await enlargeComputedText(page);
-    const quickFilter = page.getByRole('checkbox', {
+    const quickFilter = page.getByRole('button', {
       name: 'Priority only',
       exact: true,
     });
@@ -93,14 +93,19 @@ for (const scale of [1, 2]) {
       page.getByRole('button', { name: 'More actions for Task 1' }),
     ).toBeFocused();
     await expectControlReachable(quickFilter);
-    await quickFilter.check();
+    await quickFilter.click();
     await expect(
       page.getByRole('button', { name: 'Task 2', exact: true }),
     ).toHaveCount(0);
     await expect(
       page.getByRole('button', { name: 'Task 1', exact: true }),
     ).toBeVisible();
-    await expect(quickFilter).toBeChecked();
+    await expect(quickFilter).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      page
+        .getByRole('group', { name: 'Show', exact: true })
+        .getByRole('button', { name: 'All', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
     await expect(
       page.getByRole('button', { name: 'More filters', exact: true }),
     ).toBeVisible();
@@ -128,7 +133,7 @@ for (const scale of [1, 2]) {
       });
     }
     await page.goto('/action-items');
-    await expect(quickFilter).toBeChecked();
+    await expect(quickFilter).toHaveAttribute('aria-pressed', 'true');
     await expect(
       page.getByRole('button', { name: 'Task 1', exact: true }),
     ).toBeEnabled();
@@ -148,7 +153,7 @@ for (const scale of [1, 2]) {
     await expect(
       page.getByRole('button', { name: 'Collapse Epic Release' }),
     ).toHaveCount(0);
-    await expect(quickFilter).toBeChecked();
+    await expect(quickFilter).toHaveAttribute('aria-pressed', 'true');
     expect(writes).toEqual([
       { expected_revision: 1, is_priority: true },
       { expected_revision: 2, is_priority: false },
