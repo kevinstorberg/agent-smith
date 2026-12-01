@@ -51,15 +51,19 @@ def publication(tmp_path, monkeypatch):
 
 
 def publish(kind: str) -> None:
-    {"rule": fs.sync_rules, "skill": fs.sync_skills, "agent": fs.sync_agents}[kind](
-        "claude", False
-    )
+    {
+        "rules-file": fs.sync_rules,
+        "rule": fs.sync_rules,
+        "skill": fs.sync_skills,
+        "agent": fs.sync_agents,
+    }[kind]("claude", False)
 
 
 def output(root: Path, kind: str) -> Path:
     return (
         root
         / {
+            "rules-file": "CLAUDE.md",
             "rule": "rules/managed.md",
             "skill": "skills/managed/SKILL.md",
             "agent": "agents/managed.md",
@@ -98,42 +102,34 @@ def test_only_known_unchanged_files_retire_not_nested_extras(publication, kind):
 
 
 @pytest.mark.parametrize("kind", ["rule", "skill", "agent"])
-def test_identical_existing_files_remain_unclaimed(publication, kind):
+def test_identical_existing_files_are_claimed_without_rewriting(publication, kind):
     root, _ = publication
     desired = output(root, kind)
     desired.parent.mkdir(parents=True)
     desired.write_text("managed body" + ("\n" if kind == "agent" else ""))
     before = desired.stat().st_mtime_ns
     publish(kind)
-    agents.unsync_agent("claude")
-    assert desired.exists()
     assert desired.stat().st_mtime_ns == before
+    agents.unsync_agent("claude")
+    assert not desired.exists()
 
 
-@pytest.mark.parametrize("kind", ["rule", "skill", "agent"])
-def test_foreign_collision_aborts_before_writing(publication, kind):
-    root, _ = publication
-    desired = output(root, kind)
-    desired.parent.mkdir(parents=True)
-    desired.write_text("foreign content")
-    before = snapshot(root)
-    with pytest.raises(ValueError, match="[Cc]ollision"):
-        publish(kind)
-    assert snapshot(root) == before
-
-
-@pytest.mark.parametrize("kind", ["rule", "skill", "agent"])
-def test_modified_owned_file_blocks_overwrite_and_survives_unsync(publication, kind):
+@pytest.mark.parametrize("kind", ["rules-file", "rule", "skill", "agent"])
+@pytest.mark.parametrize("origin", ["untracked", "edited"])
+def test_sync_overwrites_and_claims_existing_files(publication, kind, origin):
     root, _ = publication
     publish(kind)
     desired = output(root, kind)
-    desired.write_text("locally edited")
-    before = desired.stat().st_mtime_ns
-    with pytest.raises(ValueError, match="[Cc]ollision"):
-        publish(kind)
+    synced = desired.read_text()
+    if origin == "untracked":
+        # Machines synced before ownership tracking have these files but no manifests.
+        for manifest in root.rglob(STATE_NAME):
+            manifest.unlink()
+    desired.write_text(f"{origin} content")
+    publish(kind)
+    assert desired.read_text() == synced
     agents.unsync_agent("claude")
-    assert desired.read_text() == "locally edited"
-    assert desired.stat().st_mtime_ns == before
+    assert not desired.exists()
 
 
 def test_unsync_without_manifest_preserves_all_legacy_files(publication):

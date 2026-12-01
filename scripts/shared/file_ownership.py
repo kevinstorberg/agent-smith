@@ -58,7 +58,7 @@ def _state(root: Path) -> dict[str, dict[str, str]]:
 
 def _prepare(
     root: Path, owner: str, outputs: dict[str, str]
-) -> tuple[dict[str, dict[str, str]], dict[str, tuple[Path, str, bool]]]:
+) -> tuple[dict[str, dict[str, str]], dict[str, tuple[Path, str]]]:
     if not isinstance(owner, str) or not owner:
         raise ValueError("Publication owner must be a nonempty string")
     if not isinstance(outputs, dict):
@@ -89,20 +89,10 @@ def _prepare(
         other_hashes = {digest for name, digest in references.items() if name != owner}
         if other_hashes - {desired_hash}:
             raise ValueError(f"Collision with another publisher at {path}")
-        owned = bool(references)
-        if path.exists():
-            if not path.is_file():
-                raise ValueError(f"Collision with a non-file destination at {path}")
-            current = _digest(path.read_bytes())
-            if (owned and set(references.values()) != {current}) or (
-                not owned and current != desired_hash
-            ):
-                raise ValueError(
-                    f"Collision at {path}; preserve or move the local file before retrying"
-                )
-        else:
-            owned = True
-        prepared[relative] = (path, desired_hash, owned)
+        # Sync owns its destinations: files already there are overwritten and claimed.
+        if path.exists() and not path.is_file():
+            raise ValueError(f"Collision with a non-file destination at {path}")
+        prepared[relative] = (path, desired_hash)
     return owners, prepared
 
 
@@ -134,10 +124,7 @@ def publish_files(
         owners, prepared = _prepare(root, owner, outputs)
         previous = owners.get(owner, {})
         new_owned = {}
-        for relative, (path, digest, owned) in prepared.items():
-            if not owned:
-                print(f"  preserved unowned identical file: {path}")
-                continue
+        for relative, (path, digest) in prepared.items():
             _, message = write(path, outputs[relative])
             if _digest(path.read_bytes()) != digest:
                 raise RuntimeError(f"Published content verification failed: {path}")
