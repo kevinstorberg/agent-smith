@@ -1568,7 +1568,9 @@ def _associated_profiles(cur, row: dict) -> list[dict]:
     ids = {person["profile_id"] for person in roster["people"] if person["profile_id"]}
     snapshot = {
         "id": str(row["id"]),
+        "provider": row["provider"],
         "metadata": row["metadata"],
+        "transcript_metadata": row["transcript_metadata"],
         "manual_participants": manual,
         "statement_attributions": committed(row),
     }
@@ -1593,7 +1595,7 @@ def meeting_profiles(meeting_id: str) -> dict | None:
     UUID(meeting_id)
     with _cursor() as cur:
         cur.execute(
-            f"""SELECT m.id, m.metadata, m.manual_participants,
+            f"""SELECT m.id, m.provider, m.metadata, m.manual_participants,d.snapshot->'metadata' AS transcript_metadata,
                d.meeting_id, d.transcript_status, d.transcript_hash, d.profile_status,
                jsonb_build_object('committed_transcript_hash',d.speaker_artifact->'committed_transcript_hash',
                    'assignments',(SELECT coalesce(jsonb_agg(entry-'evidence'-'rationale'),'[]'::jsonb)
