@@ -8,7 +8,7 @@ import sys
 import pytest
 
 from scripts.shared import agents, fs, hook_utils, mcp_utils, paths
-from scripts.shared.file_ownership import publish_files
+from scripts.shared.file_ownership import BACKUP_SUFFIX, publish_files
 from services import db
 from services.api.models import agent as agent_model
 from services.api.models import hook as hook_model
@@ -205,3 +205,57 @@ def test_per_item_default_still_publishes_to_temporary_targets(
         assert json.loads((dest / "settings.json").read_text())["hooks"] == {}
     else:
         assert (dest / "agents/selected.md").read_text() == "selected agent\n"
+
+
+def test_full_sync_collision_names_take_over_for_the_same_env(
+    deployment, monkeypatch, capsys
+):
+    from services.config import APP_ENV
+
+    dest, cli = deployment
+    configure_item(monkeypatch, "rule", False)
+    (dest / "rules/selected.md").write_text("local edit\n")
+    before = tree_snapshot(dest)
+    monkeypatch.setattr(sys, "argv", ["sync.py"])
+
+    assert cli.main() == 1
+
+    assert tree_snapshot(dest) == before
+    error = capsys.readouterr().err
+    assert "Collision at" in error
+    assert f"./sync.sh --env {APP_ENV} --dry-run --take-over" in error
+
+
+def test_full_sync_take_over_previews_then_backs_up_every_conflict(
+    deployment, monkeypatch, capsys
+):
+    dest, cli = deployment
+    configure_item(monkeypatch, "rule", True)
+    conflicts = ["rules/selected.md", "skills/selected/SKILL.md", "agents/selected.md"]
+    for relative in conflicts:
+        (dest / relative).parent.mkdir(parents=True, exist_ok=True)
+        (dest / relative).write_text("local edit\n")
+    before = tree_snapshot(dest)
+
+    monkeypatch.setattr(sys, "argv", ["sync.py", "--dry-run", "--take-over"])
+    assert cli.main() == 0
+    assert tree_snapshot(dest) == before
+    assert capsys.readouterr().out.count("would back up local file") == len(conflicts)
+
+    monkeypatch.setattr(sys, "argv", ["sync.py", "--take-over"])
+    assert cli.main() == 0
+    for relative in conflicts:
+        assert (dest / f"{relative}{BACKUP_SUFFIX}").read_text() == "local edit\n"
+        assert (dest / relative).read_text() != "local edit\n"
+
+
+def test_take_over_is_rejected_for_single_item_sync(deployment, monkeypatch):
+    _, cli = deployment
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["sync.py", "--take-over", "--item-type", "rule", "--item-id", "17"],
+    )
+    with pytest.raises(SystemExit) as rejection:
+        cli.main()
+    assert rejection.value.code == 2

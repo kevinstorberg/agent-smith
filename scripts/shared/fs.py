@@ -40,6 +40,7 @@ def _sync_rules_to_target(
     dry_run: bool,
     *,
     owner: str = "agent-smith",
+    take_over: bool = False,
 ) -> None:
     rules_file = Path(cfg["rules_file"]).expanduser()
     rules_dir = Path(cfg["rules_dir"]).expanduser() if "rules_dir" in cfg else None
@@ -54,11 +55,17 @@ def _sync_rules_to_target(
     content = compose_strings(items, transform=transform)
 
     check_publication(
-        rules_file.parent, f"{owner}:rules-file", {rules_file.name: content}
+        rules_file.parent,
+        f"{owner}:rules-file",
+        {rules_file.name: content},
+        take_over=take_over,
     )
     if rules_dir:
         check_publication(
-            rules_dir, f"{owner}:rules", {f"{name}.md": body for name, body in items}
+            rules_dir,
+            f"{owner}:rules",
+            {f"{name}.md": body for name, body in items},
+            take_over=take_over,
         )
     publish_files(
         rules_file.parent,
@@ -66,9 +73,10 @@ def _sync_rules_to_target(
         {rules_file.name: content},
         dry_run=dry_run,
         write=atomic_write,
+        take_over=take_over,
     )
     if rules_dir:
-        _sync_rules_dir(items, rules_dir, dry_run, owner=owner)
+        _sync_rules_dir(items, rules_dir, dry_run, owner=owner, take_over=take_over)
 
 
 def _resolve_and_partition(
@@ -131,6 +139,7 @@ def sync_rules(
     device_name: str = "",
     *,
     destinations: set[str] | None = None,
+    take_over: bool = False,
 ) -> None:
     from scripts.shared.agents import AGENT_TARGETS
 
@@ -139,11 +148,13 @@ def sync_rules(
 
     global_items = [(r["name"], r["content"]["body"]) for r in global_rows]
     if _target_selected("*", destinations):
-        _sync_rules_to_target(global_items, cfg, dry_run, owner=agent)
+        _sync_rules_to_target(
+            global_items, cfg, dry_run, owner=agent, take_over=take_over
+        )
 
     def _repo_sync(rows, rcfg, dr):
         items = [(r["name"], r["content"]["body"]) for r in rows]
-        _sync_rules_to_target(items, rcfg, dr, owner=agent)
+        _sync_rules_to_target(items, rcfg, dr, owner=agent, take_over=take_over)
 
     selected_repos = {
         repo: rows
@@ -159,6 +170,7 @@ def _sync_rules_dir(
     dry_run: bool,
     *,
     owner: str = "agent-smith",
+    take_over: bool = False,
 ) -> None:
     publish_files(
         dest_dir,
@@ -166,6 +178,7 @@ def _sync_rules_dir(
         {f"{name}.md": body for name, body in items},
         dry_run=dry_run,
         write=atomic_write,
+        take_over=take_over,
     )
 
 
@@ -200,6 +213,7 @@ def _sync_skills_to_target(
     dry_run: bool,
     *,
     owner: str = "agent-smith",
+    take_over: bool = False,
 ) -> None:
     outputs = _skill_outputs(skills, dest_dir)
     root = dest_dir.expanduser().resolve()
@@ -209,7 +223,12 @@ def _sync_skills_to_target(
         for destination, content in files
     }
     publish_files(
-        root, f"{owner}:skills", rendered, dry_run=dry_run, write=atomic_write
+        root,
+        f"{owner}:skills",
+        rendered,
+        dry_run=dry_run,
+        write=atomic_write,
+        take_over=take_over,
     )
 
 
@@ -239,6 +258,7 @@ def sync_skills(
     device_name: str = "",
     *,
     destinations: set[str] | None = None,
+    take_over: bool = False,
 ) -> None:
     from scripts.shared.agents import AGENT_TARGETS
     from services.api.models.shared.harness import content_metadata
@@ -260,7 +280,11 @@ def sync_skills(
     global_skills = {**global_clones, **rows_to_skills(global_rows)}
     if _target_selected("*", destinations):
         _sync_skills_to_target(
-            global_skills, Path(cfg["skills_dir"]).expanduser(), dry_run, owner=agent
+            global_skills,
+            Path(cfg["skills_dir"]).expanduser(),
+            dry_run,
+            owner=agent,
+            take_over=take_over,
         )
 
     from scripts.shared.agents import repo_config as _repo_config
@@ -278,7 +302,11 @@ def sync_skills(
         clones = repo_clones.get(repo_path, {})
         real = rows_to_skills(repo_rows.get(repo_path, []))
         _sync_skills_to_target(
-            {**clones, **real}, Path(rcfg["skills_dir"]), dry_run, owner=agent
+            {**clones, **real},
+            Path(rcfg["skills_dir"]),
+            dry_run,
+            owner=agent,
+            take_over=take_over,
         )
 
 
@@ -290,7 +318,9 @@ def _compose_agent_file(
     return compose_agent_file(body, metadata, scoped_rules)
 
 
-def sync_agents(agent: str, dry_run: bool, device_name: str = "") -> None:
+def sync_agents(
+    agent: str, dry_run: bool, device_name: str = "", *, take_over: bool = False
+) -> None:
     from scripts.shared.agents import AGENT_TARGETS
     from services.api.models.agent import collect_agents_from_db
 
@@ -311,7 +341,12 @@ def sync_agents(agent: str, dry_run: bool, device_name: str = "") -> None:
             data.get("scoped_rules"),
         )
     publish_files(
-        dest_dir, f"{agent}:agents", outputs, dry_run=dry_run, write=atomic_write
+        dest_dir,
+        f"{agent}:agents",
+        outputs,
+        dry_run=dry_run,
+        write=atomic_write,
+        take_over=take_over,
     )
 
 

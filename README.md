@@ -236,6 +236,20 @@ agent's config files — globally (`~/.claude/`, `~/.codex/`, `~/.gemini/`) or p
 Supports Claude, Codex, and Gemini. Only writes when content has changed. Set
 `DEVICE_NAME` in your environment's `.env.*` file to enable device-scoped filtering.
 
+Sync only replaces files it published itself (tracked in `.agent-smith-files.json` beside
+them). Any other file at a destination — written by hand, edited locally, or left by a sync
+that predates ownership tracking — stops the sync with a collision. To keep each such file
+as `<name>.local-backup` and replace it, preview and then apply a takeover with the same
+`--env` the app runs in (`./sync.sh` defaults to development):
+
+```sh
+./sync.sh --env production --dry-run --take-over
+./sync.sh --env production --take-over
+```
+
+Files that already match are claimed without being rewritten, and an existing backup is
+never overwritten.
+
 ## Action items
 
 Open **Action items** (`/action-items`) to create tasks, edit their Markdown descriptions,

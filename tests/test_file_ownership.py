@@ -7,7 +7,13 @@ import pytest
 
 from scripts.shared import agents, fs
 from scripts.shared.atomic_json import exclusive_file_lock
-from scripts.shared.file_ownership import LOCK_NAME, STATE_NAME, publish_files
+from scripts.shared.file_ownership import (
+    BACKUP_SUFFIX,
+    LOCK_NAME,
+    STATE_NAME,
+    PublicationCollision,
+    publish_files,
+)
 from services.api.models import agent as agent_model
 
 
@@ -50,10 +56,14 @@ def publication(tmp_path, monkeypatch):
     return root, items
 
 
-def publish(kind: str) -> None:
+def publish(kind: str, **options) -> None:
     {"rule": fs.sync_rules, "skill": fs.sync_skills, "agent": fs.sync_agents}[kind](
-        "claude", False
+        "claude", False, **options
     )
+
+
+def backup_of(path: Path) -> Path:
+    return path.with_name(path.name + BACKUP_SUFFIX)
 
 
 def output(root: Path, kind: str) -> Path:
@@ -148,6 +158,60 @@ def test_unsync_without_manifest_preserves_all_legacy_files(publication):
     assert snapshot(root) == before
 
 
+@pytest.mark.parametrize("kind", ["rule", "skill", "agent"])
+@pytest.mark.parametrize("origin", ["foreign", "edited"])
+def test_take_over_backs_up_conflicting_file_and_claims_replacement(
+    publication, kind, origin
+):
+    root, _ = publication
+    desired = output(root, kind)
+    if origin == "edited":
+        publish(kind)
+    else:
+        desired.parent.mkdir(parents=True)
+    desired.write_text(f"{origin} content")
+
+    publish(kind, take_over=True)
+
+    assert backup_of(desired).read_text() == f"{origin} content"
+    assert desired.read_text().startswith("managed body")
+    publish(kind)
+    agents.unsync_agent("claude")
+    assert not desired.exists()
+    assert backup_of(desired).read_text() == f"{origin} content"
+
+
+@pytest.mark.parametrize("kind", ["rule", "skill", "agent"])
+def test_take_over_claims_identical_files_without_rewriting(publication, kind):
+    root, _ = publication
+    desired = output(root, kind)
+    desired.parent.mkdir(parents=True)
+    desired.write_text("managed body" + ("\n" if kind == "agent" else ""))
+    before = desired.stat().st_mtime_ns
+
+    publish(kind, take_over=True)
+
+    assert desired.stat().st_mtime_ns == before
+    assert not backup_of(desired).exists()
+    agents.unsync_agent("claude")
+    assert not desired.exists()
+
+
+def test_take_over_replaces_rules_file_written_before_ownership_tracking(publication):
+    root, _ = publication
+    legacy = root / "CLAUDE.md"
+    legacy.write_text("legacy rules pointing at /root/.claude/rules")
+    with pytest.raises(PublicationCollision, match="Collision at"):
+        publish("rule")
+
+    publish("rule", take_over=True)
+
+    assert (
+        backup_of(legacy).read_text() == "legacy rules pointing at /root/.claude/rules"
+    )
+    assert legacy.read_text() == "managed body\n"
+
+
 def test_skill_preview_does_not_create_any_files_or_metadata(publication):
     root, _ = publication
     before = snapshot(root)
@@ -186,6 +250,38 @@ def test_conflicting_other_owner_cannot_change_shared_content(tmp_path):
     before = snapshot(tmp_path)
     with pytest.raises(ValueError, match="Collision with another publisher"):
         write_outputs(tmp_path, "codex:skills", {"managed/SKILL.md": "different"})
+    assert snapshot(tmp_path) == before
+
+
+def test_take_over_never_replaces_an_existing_backup(tmp_path):
+    local = tmp_path / "managed/SKILL.md"
+    local.parent.mkdir()
+    local.write_text("local")
+    backup_of(local).write_text("earlier backup")
+    before = snapshot(tmp_path)
+    with pytest.raises(ValueError, match="Backup already exists"):
+        write_outputs(tmp_path, take_over=True)
+    assert snapshot(tmp_path) == before
+
+
+def test_take_over_preview_lists_every_backup_without_side_effects(tmp_path, capsys):
+    outputs = {"first/SKILL.md": "body", "second/SKILL.md": "body"}
+    for relative in outputs:
+        (tmp_path / relative).parent.mkdir()
+        (tmp_path / relative).write_text("local")
+    before = snapshot(tmp_path)
+
+    write_outputs(tmp_path, outputs=outputs, dry_run=True, take_over=True)
+
+    assert snapshot(tmp_path) == before
+    assert capsys.readouterr().out.count("would back up local file") == len(outputs)
+
+
+@pytest.mark.parametrize("invalid", ["false", 1])
+def test_take_over_must_be_boolean_before_any_writes(tmp_path, invalid):
+    before = snapshot(tmp_path)
+    with pytest.raises(ValueError, match="take_over must be a boolean"):
+        write_outputs(tmp_path, take_over=invalid)
     assert snapshot(tmp_path) == before
 
 

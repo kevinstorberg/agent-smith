@@ -11,7 +11,13 @@ from scripts.shared.path_safety import contained_path, relative_parts
 
 STATE_NAME = ".agent-smith-files.json"
 LOCK_NAME = ".agent-smith-files.lock"
+BACKUP_SUFFIX = ".local-backup"
 _HASH = re.compile(r"[0-9a-f]{64}\Z")
+
+
+# A ValueError subclass so callers that already treat collisions as invalid input keep working.
+class PublicationCollision(ValueError):
+    pass
 
 
 def _relative(relative: str) -> tuple[str, ...]:
@@ -56,13 +62,22 @@ def _state(root: Path) -> dict[str, dict[str, str]]:
     return owners
 
 
+def _backup_path(root: Path, relative: str) -> Path:
+    backup = contained_path(root, relative + BACKUP_SUFFIX)
+    if backup.exists():
+        raise ValueError(f"Backup already exists at {backup}; move it before retrying")
+    return backup
+
+
 def _prepare(
-    root: Path, owner: str, outputs: dict[str, str]
-) -> tuple[dict[str, dict[str, str]], dict[str, tuple[Path, str, bool]]]:
+    root: Path, owner: str, outputs: dict[str, str], *, take_over: bool = False
+) -> tuple[dict[str, dict[str, str]], dict[str, tuple[Path, str, bool, Path | None]]]:
     if not isinstance(owner, str) or not owner:
         raise ValueError("Publication owner must be a nonempty string")
     if not isinstance(outputs, dict):
         raise ValueError("Publication outputs must be an object")
+    if type(take_over) is not bool:
+        raise ValueError("take_over must be a boolean")
     for relative in outputs:
         parts = _relative(relative)
         if any("/".join(parts[:index]) in outputs for index in range(1, len(parts))):
@@ -90,6 +105,7 @@ def _prepare(
         if other_hashes - {desired_hash}:
             raise ValueError(f"Collision with another publisher at {path}")
         owned = bool(references)
+        backup = None
         if path.exists():
             if not path.is_file():
                 raise ValueError(f"Collision with a non-file destination at {path}")
@@ -97,17 +113,23 @@ def _prepare(
             if (owned and set(references.values()) != {current}) or (
                 not owned and current != desired_hash
             ):
-                raise ValueError(
-                    f"Collision at {path}; preserve or move the local file before retrying"
-                )
+                if not take_over:
+                    raise PublicationCollision(
+                        f"Collision at {path}; preserve or move the local file before retrying"
+                    )
+                if current != desired_hash:
+                    backup = _backup_path(root, relative)
+            owned = owned or take_over
         else:
             owned = True
-        prepared[relative] = (path, desired_hash, owned)
+        prepared[relative] = (path, desired_hash, owned, backup)
     return owners, prepared
 
 
-def check_publication(root: Path, owner: str, outputs: dict[str, str]) -> None:
-    _prepare(Path(root).expanduser().resolve(), owner, outputs)
+def check_publication(
+    root: Path, owner: str, outputs: dict[str, str], *, take_over: bool = False
+) -> None:
+    _prepare(Path(root).expanduser().resolve(), owner, outputs, take_over=take_over)
 
 
 def publish_files(
@@ -117,13 +139,17 @@ def publish_files(
     *,
     dry_run: bool = False,
     write: Callable[[Path, str], tuple[bool, str]] | None = None,
+    take_over: bool = False,
 ) -> list[str]:
     root = Path(root).expanduser().resolve()
     if not isinstance(outputs, dict):
         raise ValueError("Publication outputs must be an object")
     outputs = dict(outputs)
-    owners, _ = _prepare(root, owner, outputs)
+    owners, prepared = _prepare(root, owner, outputs, take_over=take_over)
     if dry_run:
+        for path, _, _, backup in prepared.values():
+            if backup:
+                print(f"  would back up local file: {path} -> {backup.name}")
         print(f"  would publish {len(outputs)} file(s) -> {root}")
         return []
     if not outputs and owner not in owners:
@@ -131,13 +157,16 @@ def publish_files(
     if outputs and write is None:
         raise ValueError("Publication requires a text writer")
     with exclusive_file_lock(root / LOCK_NAME, "File publication"):
-        owners, prepared = _prepare(root, owner, outputs)
+        owners, prepared = _prepare(root, owner, outputs, take_over=take_over)
         previous = owners.get(owner, {})
         new_owned = {}
-        for relative, (path, digest, owned) in prepared.items():
+        for relative, (path, digest, owned, backup) in prepared.items():
             if not owned:
                 print(f"  preserved unowned identical file: {path}")
                 continue
+            if backup:
+                path.rename(backup)
+                print(f"  backed up local file: {path} -> {backup.name}")
             _, message = write(path, outputs[relative])
             if _digest(path.read_bytes()) != digest:
                 raise RuntimeError(f"Published content verification failed: {path}")
