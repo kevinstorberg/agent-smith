@@ -102,6 +102,11 @@ for (const scale of [1, 2]) {
     ).toBeVisible();
     await expect(quickFilter).toHaveAttribute('aria-pressed', 'true');
     await expect(
+      page
+        .getByRole('group', { name: 'Show', exact: true })
+        .getByRole('button', { name: 'All', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(
       page.getByRole('button', { name: 'More filters', exact: true }),
     ).toBeVisible();
     await expect(page.locator('.action-items-active-filters')).toHaveCount(0);

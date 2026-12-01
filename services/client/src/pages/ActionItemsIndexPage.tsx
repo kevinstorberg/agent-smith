@@ -258,13 +258,9 @@ export function ActionItemsIndexPage() {
         dropProject={queue.snapshot?.project}
         dragging={Boolean(queue.snapshot) && !queue.busy}
         toolbarAccessory={
-          <div
-            className="action-items-view-filter"
-            role="group"
-            aria-label="Show"
-          >
+          <div className="action-items-view-filter">
             <span className="form-label">Show</span>
-            <div className="sub-tabs">
+            <div className="sub-tabs" role="group" aria-label="Show">
               {ACTION_ITEM_QUEUE_KIND_OPTIONS.map((option) => (
                 <button
                   key={option.value}
@@ -277,6 +273,8 @@ export function ActionItemsIndexPage() {
                   {option.label}
                 </button>
               ))}
+            </div>
+            <div className="sub-tabs">
               <ToggleButton
                 label="Priority only"
                 pressed={priorityOnly}
