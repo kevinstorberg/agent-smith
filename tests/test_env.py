@@ -85,7 +85,10 @@ def test_expand_env_non_string():
 
 
 def test_expand_env_extra_supplies_tokens():
-    assert expand_env("${REPO_ROOT}/x", extra={"REPO_ROOT": "/host/repo"}) == "/host/repo/x"
+    assert (
+        expand_env("${REPO_ROOT}/x", extra={"REPO_ROOT": "/host/repo"})
+        == "/host/repo/x"
+    )
 
 
 def test_expand_env_extra_takes_precedence_over_environ(monkeypatch: object):

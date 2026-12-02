@@ -9,6 +9,7 @@ CHAT_MODEL_* settings, then GRAPH_MODEL_*.
 Pure env parsing — no HTTP, no database, no graph runtime imports — so the
 router, the chat graph, and the chat service can all consume the same registry.
 """
+
 from __future__ import annotations
 
 import os
@@ -49,7 +50,9 @@ def chat_participants(env: Mapping[str, str] | None = None) -> list[ChatParticip
         _validate_name(name)
         folded = name.casefold()
         if folded in seen:
-            raise ValueError(f"CHAT_MODEL_NAMES contains duplicate name (case-insensitive): {name!r}")
+            raise ValueError(
+                f"CHAT_MODEL_NAMES contains duplicate name (case-insensitive): {name!r}"
+            )
         seen.add(folded)
 
         prefix = env_prefix(f"{CHAT_MODEL_ROLE}_{name}")

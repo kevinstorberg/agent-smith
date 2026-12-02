@@ -1,4 +1,5 @@
 """Chat: posts one AI reply into a Chat Room as a named chat participant."""
+
 from __future__ import annotations
 
 import asyncio
@@ -8,7 +9,11 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
 
 from scripts.shared.agents import AGENT_TARGETS
-from services.chat.participants import CHAT_MODEL_ROLE, chat_participants, find_participant
+from services.chat.participants import (
+    CHAT_MODEL_ROLE,
+    chat_participants,
+    find_participant,
+)
 from services.chat.service import get_room, post_graph_message
 from services.graphs.messages import extract_text
 from services.graphs.model_factory import build_chat_model
@@ -36,7 +41,9 @@ class State(TypedDict):
 
 def _system_prompt(name: str, others: list[str]) -> str:
     coding_agents = ", ".join(f"'{agent}'" for agent in sorted(AGENT_TARGETS))
-    company = f" and possibly other AI participants ({', '.join(others)})" if others else ""
+    company = (
+        f" and possibly other AI participants ({', '.join(others)})" if others else ""
+    )
     return (
         f"You are {name}, an AI participant in a shared chat room used by a human "
         f"('user'), coding agents ({coding_agents}),{company}. You post "
@@ -87,32 +94,54 @@ async def _read(state: State) -> dict[str, Any]:
                 page = await asyncio.to_thread(get_room, state["room_id"], cursor)
                 current_room = page["room"]
                 if current_room.get("id") != state["room_id"]:
-                    _raise_contract_error("Chat transcript page belongs to a different room.")
+                    _raise_contract_error(
+                        "Chat transcript page belongs to a different room."
+                    )
                 if current_room.get("state") != "open":
-                    _raise_contract_error(f"Chat room {state['room_id']} is closed; not generating a reply.")
+                    _raise_contract_error(
+                        f"Chat room {state['room_id']} is closed; not generating a reply."
+                    )
                 if room is None:
                     room = dict(current_room)
-                if not isinstance(page.get("messages"), list) or type(page.get("has_more")) is not bool:
-                    _raise_contract_error("Chat transcript page requires messages and a boolean has_more.")
+                if (
+                    not isinstance(page.get("messages"), list)
+                    or type(page.get("has_more")) is not bool
+                ):
+                    _raise_contract_error(
+                        "Chat transcript page requires messages and a boolean has_more."
+                    )
                 previous = cursor
                 for message in page["messages"]:
                     if not isinstance(message, dict):
-                        _raise_contract_error("Chat transcript messages must be objects with increasing IDs.")
+                        _raise_contract_error(
+                            "Chat transcript messages must be objects with increasing IDs."
+                        )
                     key = message.get("id")
                     if type(key) is not int or key <= cursor:
-                        _raise_contract_error("Chat transcript message IDs must advance in strictly increasing order.")
+                        _raise_contract_error(
+                            "Chat transcript message IDs must advance in strictly increasing order."
+                        )
                     cursor = key
                     messages.append(dict(message))
-                if type(page.get("last_message_id")) is not int or page["last_message_id"] != cursor:
-                    _raise_contract_error("Chat transcript cursor does not match its final message.")
+                if (
+                    type(page.get("last_message_id")) is not int
+                    or page["last_message_id"] != cursor
+                ):
+                    _raise_contract_error(
+                        "Chat transcript cursor does not match its final message."
+                    )
                 if page["has_more"] and cursor == previous:
-                    _raise_contract_error("Chat transcript pagination made no progress.")
+                    _raise_contract_error(
+                        "Chat transcript pagination made no progress."
+                    )
                 if not page["has_more"]:
                     break
     except TimeoutError:
         if not attempt.expired():
             raise
-        _raise_contract_error(f"Chat transcript read exceeded its {_TRANSCRIPT_READ_SECONDS:g}-second deadline; no reply was generated.")
+        _raise_contract_error(
+            f"Chat transcript read exceeded its {_TRANSCRIPT_READ_SECONDS:g}-second deadline; no reply was generated."
+        )
 
     # Room metadata and the immutable message prefix are frozen before model invocation.
     return {
@@ -129,9 +158,7 @@ async def _reply(state: State) -> dict[str, Any]:
     response = await model.ainvoke(
         [
             SystemMessage(content=_system_prompt(state["participant"], others)),
-            HumanMessage(
-                content=_room_prompt(state["room"], state["transcript"])
-            ),
+            HumanMessage(content=_room_prompt(state["room"], state["transcript"])),
         ]
     )
     text = extract_text(response).strip()

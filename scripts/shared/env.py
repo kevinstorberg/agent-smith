@@ -24,14 +24,20 @@ def read_env_file(path: Path) -> dict[str, str]:
     return values
 
 
-def environment(harness_root: Path, app_env: str, inherited: dict[str, str] | None = None) -> dict[str, str]:
+def environment(
+    harness_root: Path, app_env: str, inherited: dict[str, str] | None = None
+) -> dict[str, str]:
     if app_env not in {"development", "test", "production"}:
         raise ValueError("APP_ENV must be development, test, or production")
     overrides = read_env_file(harness_root / f".env.{app_env}")
     inherited = dict(os.environ if inherited is None else inherited)
     defaults = read_env_file(harness_root / ".env.default")
     result = {**defaults, **overrides, **inherited, "APP_ENV": app_env}
-    if app_env == "development" and "DASHBOARD_PORT" not in overrides and "DASHBOARD_PORT" not in inherited:
+    if (
+        app_env == "development"
+        and "DASHBOARD_PORT" not in overrides
+        and "DASHBOARD_PORT" not in inherited
+    ):
         result["DASHBOARD_PORT"] = "7655"
     result.setdefault("MEMORY_STORE_PATH", str(harness_root / "memory_store" / app_env))
     sanitize_automated_environment(result)
@@ -58,7 +64,9 @@ def env_prefix(name: str) -> str:
     """Environment-variable prefix for a configurable name: "Kimi K3" -> "KIMI_K3"."""
     prefix = _NON_PREFIX_CHARACTERS.sub("_", name.upper()).strip("_")
     if not prefix:
-        raise ValueError(f"{name!r} has no letters or digits to form an environment variable prefix")
+        raise ValueError(
+            f"{name!r} has no letters or digits to form an environment variable prefix"
+        )
     return prefix
 
 
