@@ -227,6 +227,13 @@ def prepare_aws(
         )
     with _aws_sdk() as (boto3, Config):
         session = boto3.Session(profile_name=profile)
+        config = Config(
+            connect_timeout=5,
+            read_timeout=10,
+            retries={"total_max_attempts": 1},
+            ignore_configured_endpoint_urls=True,
+        )
+        session._session.set_default_client_config(config)
         restrict_credential_providers(session._session)
         credentials = session.get_credentials()
         if credentials is None:
@@ -235,12 +242,6 @@ def prepare_aws(
                 "Configure AWS read-only billing credentials or AWS_PROFILE.",
             )
         frozen = credentials.get_frozen_credentials()
-        config = Config(
-            connect_timeout=5,
-            read_timeout=10,
-            retries={"total_max_attempts": 1},
-            ignore_configured_endpoint_urls=True,
-        )
         captured = AwsCredentialsSnapshot(
             session, config, frozen.access_key, frozen.secret_key, frozen.token
         )

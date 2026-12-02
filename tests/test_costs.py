@@ -287,7 +287,8 @@ def test_costs_native_sdk_clients_are_closed_after_refresh(monkeypatch):
         )
     fake_session = SimpleNamespace(
         _session=SimpleNamespace(
-            get_component=lambda name: SimpleNamespace(providers=[])
+            get_component=lambda name: SimpleNamespace(providers=[]),
+            set_default_client_config=lambda config: None,
         ),
         get_credentials=lambda: Credentials("testing", "testing", "testing"),
         client=lambda service, **kwargs: clients[service],

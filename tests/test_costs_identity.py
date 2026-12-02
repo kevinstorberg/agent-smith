@@ -41,6 +41,7 @@ def aws(monkeypatch, tmp_path):
         calls=[],
         closed=[],
         sessions=[],
+        session_configs=[],
         after_identity=lambda: None,
     )
 
@@ -73,7 +74,8 @@ def aws(monkeypatch, tmp_path):
     class Session:
         def __init__(self, **kwargs):
             self._session = SimpleNamespace(
-                get_component=lambda name: SimpleNamespace(providers=[])
+                get_component=lambda name: SimpleNamespace(providers=[]),
+                set_default_client_config=state.session_configs.append,
             )
             self.account = state.account
             self.credentials = Credentials(state.access, state.secret, state.token)
@@ -373,3 +375,13 @@ def test_account_binding_is_rechecked_after_cache_refresh_returns(aws, monkeypat
     monkeypatch.setattr(SnapshotCache, "read_or_refresh", changed)
     result = service.read_aws_costs(NOW)
     assert result["error"]["code"] == "invalid_snapshot" and result["report"] is None
+
+
+def test_credential_refresh_clients_share_bounded_endpoint_policy(aws):
+    state, _ = aws
+    assert service.read_aws_costs(NOW)["state"] == "ready"
+    assert len(state.session_configs) == 1
+    config = state.session_configs[0]
+    assert config.ignore_configured_endpoint_urls is True
+    assert (config.connect_timeout, config.read_timeout) == (5, 10)
+    assert config.retries == {"total_max_attempts": 1}
