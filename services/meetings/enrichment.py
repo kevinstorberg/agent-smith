@@ -173,7 +173,7 @@ class DigestionRun(processing.ProcessingRun):
             artifact = memory_pass.restart_artifact(
                 record, current, None, created_at=datetime.now(timezone.utc).isoformat()
             )
-            artifact["model"] = resolve_model_id("meeting_memory", "curator")
+            artifact["model"] = resolve_model_id("meeting_memory")
         if control.get("active"):
             artifact["manual_request_id"] = control["request_id"]
         memory_pass.validate_artifact(artifact, meeting_id)

@@ -1,21 +1,3 @@
-"""Graph model settings, resolved from environment variables.
-
-A graph model role (opinion, opinion_grader, curator, chat_kimi, ...) reads each
-MODEL_* setting from the first of these that defines it:
-
-1. <ROLE>_MODEL_*    the role itself
-2. <PRESET>_MODEL_*  the preset named by the role's own <ROLE>_MODEL_PRESET
-3. <PARENT>_MODEL_*  the parent role's own settings (credentials, region, limits)
-4. GRAPH_MODEL_*     global defaults
-
-A preset bundles a model id with the endpoint that serves it and its limits, so
-switching or adding a model is a configuration change. Presets are never
-inherited from the parent role: every role names its own model.
-
-Pure environment parsing (no LangChain, no HTTP), so the chat participant
-registry can validate participants without building clients.
-"""
-
 from __future__ import annotations
 
 import json
@@ -28,10 +10,11 @@ from types import MappingProxyType
 from typing import Any, TypeVar
 
 from scripts.shared.env import env_prefix
+from services.aws_settings import AwsSettings
 
-GLOBAL_PREFIX = "GRAPH"
+GLOBAL_PREFIX = "MODEL"
 SUPPORTED_PROVIDERS = ("bedrock",)
-SETTINGS_REFERENCE = "See the graph model settings in .env.default."
+SETTINGS_REFERENCE = "See the Models section of .env.default; put credentials in .env."
 
 _REGION = r"[a-z]{2}(?:-[a-z]+)+-\d+"
 _REGION_PATTERN = re.compile(_REGION)
@@ -79,7 +62,7 @@ _OBSOLETE_SUFFIXES = {
     ),
     "MODEL": "it was renamed to MODEL_ID",
     "MODEL_BASE_URL": "it was renamed to MODEL_SERVER_URL",
-    "MODEL_API_KEY": "it was renamed to MODEL_SERVER_API_KEY",
+    "MODEL_API_KEY": "use the application-wide MODEL_API_KEY instead",
 }
 
 T = TypeVar("T")
@@ -97,15 +80,11 @@ class BedrockProfileAuth:
 
     def __post_init__(self) -> None:
         if not isinstance(self.profile_name, str) or not self.profile_name.strip():
-            raise ValueError(
-                "GRAPH_MODEL_AWS_PROFILE must name an explicit AWS profile"
-            )
+            raise ValueError("AWS_PROFILE must name an explicit AWS profile")
         if not isinstance(self.expected_account_id, str) or not re.fullmatch(
             r"[0-9]{12}", self.expected_account_id
         ):
-            raise ValueError(
-                "GRAPH_MODEL_AWS_ACCOUNT_ID must be a 12-digit AWS account ID"
-            )
+            raise ValueError("AWS_ACCOUNT_ID must be a 12-digit AWS account ID")
 
 
 @dataclass(frozen=True)
@@ -133,11 +112,10 @@ class GraphModelConfig:
 
 def load_model_config(
     role: str,
-    fallback_role: str | None = None,
     *,
     env: Mapping[str, str] | None = None,
 ) -> GraphModelConfig:
-    settings = _role_settings(role, fallback_role, env)
+    settings = _role_settings(role, env)
     provider = settings.require(
         "MODEL_PROVIDER", _parse_provider, _PROVIDER_REQUIREMENT
     )
@@ -170,22 +148,20 @@ def load_model_config(
 
 def resolve_model_id(
     role: str,
-    fallback_role: str | None = None,
     *,
     env: Mapping[str, str] | None = None,
 ) -> str:
     """The role's model id, checked without reading credentials."""
-    return _model_id(_role_settings(role, fallback_role, env))
+    return _model_id(_role_settings(role, env))
 
 
 def resolve_request_timeout(
     role: str,
-    fallback_role: str | None = None,
     *,
     env: Mapping[str, str] | None = None,
 ) -> float:
     """The role's request timeout, checked without reading credentials."""
-    return _request_timeout(_role_settings(role, fallback_role, env))
+    return _request_timeout(_role_settings(role, env))
 
 
 def _request_timeout(settings: _RoleSettings) -> float:
@@ -201,7 +177,10 @@ class _RoleSettings:
     env: Mapping[str, str]
 
     def candidates(self, suffix: str) -> list[str]:
-        return [f"{prefix}_{suffix}" for prefix in self.prefixes]
+        return [
+            suffix if prefix == GLOBAL_PREFIX else f"{prefix}_{suffix}"
+            for prefix in self.prefixes
+        ]
 
     def find(self, suffix: str) -> tuple[str, str] | None:
         for name in self.candidates(suffix):
@@ -230,13 +209,12 @@ class _RoleSettings:
             return parse(raw.strip())
         except ValueError:
             raise ValueError(
-                f"{source} must be {requirement}, got {raw!r} (graph model role '{self.role}')"
+                f"{source} must be {requirement}, (graph model role '{self.role}')"
             ) from None
 
 
 def _role_settings(
     role: str,
-    fallback_role: str | None,
     env: Mapping[str, str] | None,
 ) -> _RoleSettings:
     assert isinstance(role, str) and role.strip(), (
@@ -244,26 +222,18 @@ def _role_settings(
     )
     env = os.environ if env is None else env
     role_prefix = env_prefix(role)
-    levels = [role_prefix]
-    if fallback_role is not None:
-        levels.append(env_prefix(fallback_role))
-    levels.append(GLOBAL_PREFIX)
-    if len(set(levels)) != len(levels):
-        raise ValueError(
-            f"Graph model role '{role}' (parent {fallback_role!r}) must not share a settings "
-            f"prefix with its parent or {GLOBAL_PREFIX}; got {' -> '.join(levels)}"
-        )
-    if f"{GLOBAL_PREFIX}_MODEL_PRESET" in env:
-        raise ValueError(
-            f"{GLOBAL_PREFIX}_MODEL_PRESET is not supported: each role names its own "
-            f"preset with <ROLE>_MODEL_PRESET. {SETTINGS_REFERENCE}"
-        )
+    levels = [role_prefix, GLOBAL_PREFIX]
+    if role_prefix == GLOBAL_PREFIX:
+        raise ValueError("A model role cannot be named MODEL")
+    from scripts.shared.settings import reject_obsolete_model_authentication
 
+    reject_obsolete_model_authentication(env)
     prefixes = [role_prefix]
-    preset_name = env.get(f"{role_prefix}_MODEL_PRESET")
+    preset_name = env.get(f"{role_prefix}_MODEL_PRESET", env.get("MODEL_PRESET"))
     if preset_name is not None:
         prefixes.append(_validated_preset(role_prefix, preset_name, levels, env))
-    prefixes.extend(levels[1:])
+    prefixes.append(GLOBAL_PREFIX)
+
     _reject_obsolete_settings(prefixes, env)
     return _RoleSettings(role=role, prefixes=tuple(prefixes), env=env)
 
@@ -323,19 +293,15 @@ def _model_id(settings: _RoleSettings) -> str:
 def _bedrock_server_url(settings: _RoleSettings) -> str:
     source, template = settings.require_raw("MODEL_SERVER_URL")
     template = template.strip()
-    region_source, region = settings.find("MODEL_REGION") or (None, None)
-    if region is not None:
-        region = region.strip()
-        if not _REGION_PATTERN.fullmatch(region):
-            raise ValueError(
-                f"{region_source} must be an AWS region such as us-east-1, got {region!r}"
-            )
+    region_source, region = "AWS_REGION", settings.env.get("AWS_REGION")
+    if region is not None and not _REGION_PATTERN.fullmatch(region):
+        raise ValueError("AWS_REGION must be an AWS region such as us-east-1")
 
     if _REGION_PLACEHOLDER in template:
         if region is None:
             raise ValueError(
                 f"{source} uses {_REGION_PLACEHOLDER}, but graph model role '{settings.role}' has "
-                f"no MODEL_REGION; set one of: {', '.join(settings.candidates('MODEL_REGION'))}"
+                "no AWS_REGION; set AWS_REGION"
             )
         url = template.replace(_REGION_PLACEHOLDER, region)
     else:
@@ -344,13 +310,13 @@ def _bedrock_server_url(settings: _RoleSettings) -> str:
     if "{" in url or "}" in url:
         raise ValueError(
             f"{source} contains an unknown placeholder; only {_REGION_PLACEHOLDER} is "
-            f"supported, got {template!r}"
+            "supported"
         )
     match = _BEDROCK_URL_PATTERN.fullmatch(url)
     if match is None:
         raise ValueError(
             f"{source} must be an https Amazon Bedrock endpoint such as "
-            f"{_BEDROCK_URL_EXAMPLES}, got {template!r}"
+            f"{_BEDROCK_URL_EXAMPLES}"
         )
     if (
         region is not None
@@ -365,14 +331,9 @@ def _bedrock_server_url(settings: _RoleSettings) -> str:
 
 
 def _bedrock_api_key(settings: _RoleSettings) -> str:
-    found = settings.find("MODEL_SERVER_API_KEY")
-    key = found[1].strip() if found else ""
+    source = "MODEL_API_KEY"
+    key = settings.env.get(source, "").strip()
     if key in _PLACEHOLDER_API_KEYS or len(key) < _MIN_API_KEY_LENGTH:
-        source = (
-            found[0]
-            if found
-            else f"one of {', '.join(settings.candidates('MODEL_SERVER_API_KEY'))}"
-        )
         raise ValueError(
             f"{source} must be a real Amazon Bedrock API key for graph model role "
             f"'{settings.role}' (Bedrock console -> API keys -> create long-term key). "
@@ -384,23 +345,19 @@ def _bedrock_api_key(settings: _RoleSettings) -> str:
 def _authentication(
     settings: _RoleSettings, server_url: str
 ) -> BedrockApiKeyAuth | BedrockProfileAuth:
-    suffixes = ("_MODEL_AUTH_MODE", "_MODEL_AWS_PROFILE", "_MODEL_AWS_ACCOUNT_ID")
-    for name in settings.env:
-        if name.endswith(suffixes) and name not in {
-            f"GRAPH{suffix}" for suffix in suffixes
-        }:
-            raise ValueError(
-                f"{name} is not supported: model authentication is application-wide; use GRAPH_MODEL_* settings"
-            )
-    mode = settings.env.get("GRAPH_MODEL_AUTH_MODE", "api_key").strip().lower()
+    mode = settings.env.get("MODEL_AUTH_MODE", "aws_profile").strip().lower()
     if mode == "api_key":
         return BedrockApiKeyAuth(_bedrock_api_key(settings))
     if mode != "aws_profile":
-        raise ValueError("GRAPH_MODEL_AUTH_MODE must be api_key or aws_profile")
+        raise ValueError("MODEL_AUTH_MODE must be api_key or aws_profile")
+    if "MODEL_API_KEY" in settings.env:
+        raise ValueError(
+            "MODEL_API_KEY is unused with MODEL_AUTH_MODE=aws_profile; remove it"
+        )
     bedrock_profile_region(server_url)
+    aws = AwsSettings.from_env(settings.env)
     return BedrockProfileAuth(
-        profile_name=settings.env.get("GRAPH_MODEL_AWS_PROFILE", "").strip(),
-        expected_account_id=settings.env.get("GRAPH_MODEL_AWS_ACCOUNT_ID", "").strip(),
+        profile_name=aws.profile, expected_account_id=aws.account_id
     )
 
 
@@ -436,9 +393,7 @@ def _extra_body(settings: _RoleSettings) -> Mapping[str, Any] | None:
     except ValueError:
         body = None
     if not isinstance(body, dict):
-        raise ValueError(
-            f'{source} must be a JSON object such as \'{{"service_tier": "flex"}}\', got {raw!r}'
-        )
+        raise ValueError(f"{source} must be a JSON object")
     for key in body:
         if key in _MANAGED_REQUEST_FIELDS:
             dedicated = _MANAGED_REQUEST_FIELDS[key]

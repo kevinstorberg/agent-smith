@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Mapping, MutableMapping
 
@@ -15,9 +16,12 @@ _CREDENTIALS = {
     "AWS_DEFAULT_PROFILE",
     "AWS_CONFIG_FILE",
     "AWS_SHARED_CREDENTIALS_FILE",
-    "GRAPH_MODEL_AUTH_MODE",
-    "GRAPH_MODEL_AWS_PROFILE",
-    "GRAPH_MODEL_AWS_ACCOUNT_ID",
+    "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+    "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+    "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+    "AWS_WEB_IDENTITY_TOKEN_FILE",
+    "MODEL_AUTH_MODE",
+    "AWS_ACCOUNT_ID",
 }
 _TRACING_DISABLED = {
     "LANGCHAIN_TRACING": "false",
@@ -50,9 +54,21 @@ def live_evals_enabled(env: Mapping[str, str] | None = None) -> bool:
 def sanitize_automated_environment(env: MutableMapping[str, str]) -> None:
     if not automated_tests_enabled(env):
         return
+    try:
+        sources = json.loads(env.get("MEETING_SOURCES_JSON", "{}"))
+    except (TypeError, ValueError):
+        sources = {}
+    if isinstance(sources, dict):
+        for source in sources.values():
+            if isinstance(source, dict) and isinstance(source.get("api_key_env"), str):
+                env.pop(source["api_key_env"], None)
+    env["MEETING_SOURCES_JSON"] = "{}"
     for name in tuple(env):
-        if name in _CREDENTIALS or name.endswith(("_API_KEY", "_API_TOKEN")):
+        if name in _CREDENTIALS or name.endswith(
+            ("_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "_CREDENTIALS")
+        ):
             env.pop(name, None)
+    env[AUTOMATED_TESTS_ENV] = "1"
     env.pop(LIVE_EVALS_ENV, None)
     env.update(_TRACING_DISABLED)
 

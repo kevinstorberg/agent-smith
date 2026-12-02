@@ -19,7 +19,7 @@ async def identify(run, record: dict, *, deadline: float) -> None:
     segments = current["transcript"]["segments"]
     artifact.update(
         total_units=len(segments),
-        model=resolve_model_id("meeting_speaker", "curator"),
+        model=resolve_model_id("meeting_speaker"),
         prompt_version=2,
     )
     from services.meetings import profile_directory

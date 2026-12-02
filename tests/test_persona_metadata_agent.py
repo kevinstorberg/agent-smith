@@ -49,7 +49,7 @@ async def test_real_react_loop_stages_explicit_metadata_only_and_quotes_prior_up
     )
     result = await analyze(previous_metadata=[PATCH])
     assert result == {"items": [], "metadata_updates": [PATCH], "reason": ""}
-    assert roles == [("persona", "curator")]
+    assert roles == ["persona"]
     assert len(instance.seen) == 1
     prompt = next(
         message.content

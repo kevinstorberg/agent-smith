@@ -136,7 +136,7 @@ async def test_profile_react_uses_shared_research_fresh_profiles_and_same_run_me
     result = await analyze(profiles=initial, memories=memories, previous=previous)
 
     assert result == {"items": [CLAIM], "reason": "New explicit priority"}
-    assert roles == [("persona", "curator")]
+    assert roles == ["persona"]
     assert instance.tool_names == [
         "search_previous_memories",
         "get_memory",

@@ -151,7 +151,7 @@ def restart_memory(
         _publication_snapshot(cur, publication_row, meeting),
         created_at=created_at,
     )
-    artifact["model"] = resolve_model_id("meeting_memory", "curator")
+    artifact["model"] = resolve_model_id("meeting_memory")
     controls = dict(row.get("manual_analysis") or {})
     if control is None:
         controls.pop("memory", None)

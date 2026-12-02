@@ -681,7 +681,7 @@ async def test_persona_assessment_real_react_saved_claims_and_memory_research(
         "relationships": assessment_db.relationship_insufficient(snapshot["profile"]),
         "reason": "Saved evidence",
     }
-    assert roles == [("persona", "curator")]
+    assert roles == ["persona"]
     assert instance.tool_names == [
         "search_previous_memories",
         "get_memory",

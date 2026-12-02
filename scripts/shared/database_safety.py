@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 from typing import TYPE_CHECKING
@@ -13,7 +14,12 @@ LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
 def database_identity(url: str) -> tuple[str, int, str]:
-    parsed = urlsplit(url)
+    try:
+        parsed = urlsplit(url)
+        parsed.port
+        parsed.hostname
+    except ValueError:
+        raise ValueError("DATABASE_URL is malformed; check its host and port") from None
     if parsed.scheme not in {"postgres", "postgresql"}:
         raise ValueError("Database URL must use postgres:// or postgresql://")
     query = parse_qs(parsed.query)
@@ -57,9 +63,13 @@ def validate_database_target(app_env: str, url: str, production_url: str = "") -
 
 
 def production_database_url(root: Path, environ: dict[str, str]) -> str:
-    return environ.get("DATABASE_URL_PRODUCTION") or read_env_file(
-        root / ".env.production"
-    ).get("DATABASE_URL_PRODUCTION", "")
+    from scripts.shared.automated_tests import automated_tests_enabled
+
+    if environ.get("APP_ENV") == "test" or automated_tests_enabled(environ):
+        return ""
+    return environ.get("DATABASE_URL") or read_env_file(root / ".env").get(
+        "DATABASE_URL", ""
+    )
 
 
 def sqlalchemy_url(url: str) -> URL:
@@ -74,16 +84,36 @@ def validate_certificate(url: str) -> None:
     cert = parse_qs(urlsplit(url).query).get("sslrootcert", [])
     if cert and cert[0] != "system" and not Path(cert[0]).expanduser().is_file():
         raise ValueError(
-            "Database sslrootcert does not exist on this host; update the selected .env file to the native certificate path"
+            "Database sslrootcert does not exist on this host; update .env to the native certificate path"
         )
 
 
 def validate_memory_target(root: Path, env: dict[str, str]) -> None:
     app_env = env["APP_ENV"]
     backend = env.get("MEMORY_BACKEND", "lancedb")
+    if app_env == "test":
+        if backend == "pgvector":
+            validate_database_target("test", env.get("DATABASE_URL", ""))
+            return
+        if backend != "lancedb":
+            raise ValueError(
+                "Automated tests require disposable local memory; remote memory backends are forbidden"
+            )
+        path = Path(env.get("MEMORY_STORE_PATH", "")).expanduser().resolve()
+        temporary_roots = {
+            Path(tempfile.gettempdir()).resolve(),
+            Path("/tmp").resolve(),
+        }
+        if not any(
+            path.is_relative_to(parent) and path != parent for parent in temporary_roots
+        ):
+            raise ValueError(
+                "Tests require MEMORY_STORE_PATH inside a disposable temporary directory; use ./audit.sh"
+            )
+        return
     production = {
         **read_env_file(root / ".env.default"),
-        **read_env_file(root / ".env.production"),
+        **read_env_file(root / ".env"),
     }
     if app_env == "production" and backend == "lancedb":
         path = Path(env["MEMORY_STORE_PATH"]).expanduser()

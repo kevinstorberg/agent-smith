@@ -60,20 +60,34 @@ def test_confirmed_launcher_upgrade_and_read_only_schema_check_use_owned_cluster
         production_url = urlunsplit(parsed._replace(path=f"/{database}"))
         assert database_identity(production_url) == ("localhost", parsed.port, database)
         assert not database.endswith("_test")
-        env = {
-            key: value
-            for key, value in os.environ.items()
-            if not key.startswith("DATABASE_URL_")
-        }
-        env.update(
-            APP_ENV="production",
-            DATABASE_URL_PRODUCTION=production_url,
-            MEMORY_BACKEND="lancedb",
-            MEMORY_STORE_PATH=str(memory),
-            AGENT_SMITH_AUTOMATED_TESTS="1",
-        )
+        # Production behavior is injected only after the disposable cluster is proven owned.
+        # Normal application imports keep their automated-mode target protections intact.
+        env = dict(os.environ)
+        env.update(OWNED_DATABASE_URL=production_url, AGENT_SMITH_AUTOMATED_TESTS="1")
         sanitize_automated_environment(env)
-        probe_database(sys.executable, env)
+        probe_database(sys.executable, {**env, "DATABASE_URL": production_url})
+        production_config = (
+            "import os; from services import config; "
+            "config.APP_ENV = 'production'; "
+            "config.DATABASE_URL = os.environ['OWNED_DATABASE_URL']; "
+        )
+
+        def checked_upgrade(command, *, env, cwd=manage.ROOT):
+            subprocess.run(
+                [
+                    command[0],
+                    "-c",
+                    production_config
+                    + "import runpy, sys; runpy.run_path(sys.argv[1], run_name='__main__')",
+                    command[1],
+                ],
+                env=env,
+                cwd=cwd,
+                check=True,
+                timeout=60,
+            )
+
+        monkeypatch.setattr(manage, "checked", checked_upgrade)
 
         with pytest.raises(subprocess.CalledProcessError):
             manage.apply_database_upgrade(env, "not_the_owned_database")
@@ -123,12 +137,13 @@ def test_confirmed_launcher_upgrade_and_read_only_schema_check_use_owned_cluster
                 netloc=f"{reader}@127.0.0.1:{parsed.port}", path=f"/{database}"
             )
         )
-        read_only_env = {**env, "DATABASE_URL_PRODUCTION": reader_url}
+        read_only_env = {**env, "OWNED_DATABASE_URL": reader_url}
         subprocess.run(
             [
                 sys.executable,
                 "-c",
-                "from alembic.config import Config; from services.db import check_production_schema; "
+                production_config
+                + "from alembic.config import Config; from services.db import check_production_schema; "
                 f"check_production_schema(Config({str(manage.ROOT / 'alembic.ini')!r}))",
             ],
             cwd=manage.ROOT,

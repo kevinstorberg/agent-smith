@@ -94,9 +94,7 @@ async def test_real_react_service_publishes_two_directed_entries_and_stable_inpu
         ]
     )
     result = json.loads(await dispatch("persona", {"profile_id": profile_id}))
-    assert result["assessments"]["outcome"] == "done" and roles == [
-        ("persona", "curator")
-    ]
+    assert result["assessments"]["outcome"] == "done" and roles == ["persona"]
     current = profile_db.get_profile(profile_id)
     assert {edge["target_id"] for edge in current["relationships"]} == targets
     assert all(

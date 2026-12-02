@@ -20,11 +20,9 @@ def aws(monkeypatch, tmp_path):
     from botocore.exceptions import ClientError
 
     monkeypatch.setenv("AWS_COSTS_ENABLED", "true")
-    monkeypatch.setenv("AWS_COSTS_ACCOUNT_ID", FIRST)
+    monkeypatch.setenv("AWS_ACCOUNT_ID", FIRST)
     monkeypatch.setenv("COSTS_CACHE_PATH", str(tmp_path))
     for name in (
-        "AWS_COSTS_PROFILE",
-        "AWS_PROFILE",
         "AWS_CONFIG_FILE",
         "AWS_SHARED_CREDENTIALS_FILE",
     ):
@@ -32,6 +30,8 @@ def aws(monkeypatch, tmp_path):
     monkeypatch.setattr(
         "scripts.shared.automated_tests.automated_tests_enabled", lambda: False
     )
+    monkeypatch.setenv("AWS_PROFILE", "test-profile")
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
     state = SimpleNamespace(
         account=FIRST,
         access="PRIVATE_ACCESS_ONE",
@@ -72,6 +72,9 @@ def aws(monkeypatch, tmp_path):
 
     class Session:
         def __init__(self, **kwargs):
+            self._session = SimpleNamespace(
+                get_component=lambda name: SimpleNamespace(providers=[])
+            )
             self.account = state.account
             self.credentials = Credentials(state.access, state.secret, state.token)
             state.sessions.append(kwargs)
@@ -98,12 +101,12 @@ def test_enabled_costs_require_account_pin_before_credentials_or_provider(
 ):
     state, directory = aws
     if pin is None:
-        monkeypatch.delenv("AWS_COSTS_ACCOUNT_ID")
+        monkeypatch.delenv("AWS_ACCOUNT_ID")
     else:
-        monkeypatch.setenv("AWS_COSTS_ACCOUNT_ID", pin)
+        monkeypatch.setenv("AWS_ACCOUNT_ID", pin)
     result = service.read_aws_costs(NOW)
     assert result["state"] == "not_configured"
-    assert "AWS_COSTS_ACCOUNT_ID" in result["error"]["message"]
+    assert "AWS_ACCOUNT_ID" in result["error"]["message"]
     assert not state.calls and not state.sessions
     assert not list(directory.glob("*.json"))
 
@@ -111,7 +114,7 @@ def test_enabled_costs_require_account_pin_before_credentials_or_provider(
 def test_disabled_costs_do_not_require_pin_or_touch_sdk(aws, monkeypatch):
     state, _ = aws
     monkeypatch.setenv("AWS_COSTS_ENABLED", "false")
-    monkeypatch.delenv("AWS_COSTS_ACCOUNT_ID")
+    monkeypatch.delenv("AWS_ACCOUNT_ID")
     assert service.read_aws_costs(NOW)["state"] == "disabled"
     assert not state.calls and not state.sessions
 
@@ -166,10 +169,10 @@ def test_target_account_has_a_separate_paid_cache_and_returning_reuses_original(
     state, directory = aws
     first = service.read_aws_costs(NOW)
     state.account, state.access = SECOND, "PRIVATE_ACCESS_TWO"
-    monkeypatch.setenv("AWS_COSTS_ACCOUNT_ID", SECOND)
+    monkeypatch.setenv("AWS_ACCOUNT_ID", SECOND)
     second = service.read_aws_costs(NOW + timedelta(seconds=15))
     state.account, state.access = FIRST, "PRIVATE_ACCESS_ONE"
-    monkeypatch.setenv("AWS_COSTS_ACCOUNT_ID", FIRST)
+    monkeypatch.setenv("AWS_ACCOUNT_ID", FIRST)
     returned = service.read_aws_costs(NOW + timedelta(seconds=30))
     assert first["report"]["total"] == returned["report"]["total"] == "1.25"
     assert second["report"]["total"] == "2.50"
@@ -188,14 +191,14 @@ def test_same_frozen_credentials_reach_identity_and_billing_despite_ambient_chan
             "OTHER_SECRET",
             "OTHER_TOKEN",
         )
-        monkeypatch.setenv("AWS_COSTS_ACCOUNT_ID", SECOND)
-        monkeypatch.setenv("AWS_COSTS_PROFILE", "different-profile")
+        monkeypatch.setenv("AWS_ACCOUNT_ID", SECOND)
+        monkeypatch.setenv("AWS_PROFILE", "different-profile")
 
     state.after_identity = change
     result = service.read_aws_costs(NOW)
     assert result["state"] == "ready"
     assert result["report"]["account_id"] == FIRST
-    assert state.sessions == [{"profile_name": None}]
+    assert state.sessions == [{"profile_name": "test-profile"}]
     identity, collection = calls(state, "sts")[0][2], calls(state, "ce")[0][2]
     for field, value in [
         ("aws_access_key_id", "PRIVATE_ACCESS_ONE"),
@@ -243,7 +246,7 @@ def test_wrong_or_unbound_cached_report_is_rejected_instead_of_relabelled(aws, a
 
 
 @pytest.mark.parametrize("explicit_profile", [False, True])
-def test_native_env_keys_win_unless_cost_profile_is_explicit(
+def test_missing_profile_rejects_ambient_keys_and_explicit_profile_wins(
     monkeypatch, tmp_path, explicit_profile
 ):
     boto3 = pytest.importorskip("boto3")
@@ -255,6 +258,7 @@ def test_native_env_keys_win_unless_cost_profile_is_explicit(
     credentials = tmp_path / "credentials"
     credentials.write_text("")
     for name, value in {
+        "AWS_REGION": "us-east-1",
         "AWS_COSTS_ENABLED": "true",
         "AWS_PROFILE": "existing",
         "AWS_CONFIG_FILE": str(config),
@@ -264,13 +268,13 @@ def test_native_env_keys_win_unless_cost_profile_is_explicit(
         "AWS_SESSION_TOKEN": "ENV_TOKEN",
         "AWS_EC2_METADATA_DISABLED": "true",
         "COSTS_CACHE_PATH": str(tmp_path / "cache"),
-        "AWS_COSTS_ACCOUNT_ID": SECOND if explicit_profile else FIRST,
+        "AWS_ACCOUNT_ID": SECOND if explicit_profile else FIRST,
     }.items():
         monkeypatch.setenv(name, value)
     if explicit_profile:
-        monkeypatch.setenv("AWS_COSTS_PROFILE", "existing")
+        monkeypatch.setenv("AWS_PROFILE", "existing")
     else:
-        monkeypatch.delenv("AWS_COSTS_PROFILE", raising=False)
+        monkeypatch.delenv("AWS_PROFILE", raising=False)
     monkeypatch.setattr(
         "scripts.shared.automated_tests.automated_tests_enabled", lambda: False
     )
@@ -297,8 +301,8 @@ def test_native_env_keys_win_unless_cost_profile_is_explicit(
 
     monkeypatch.setattr(boto3, "Session", factory)
     result = service.read_aws_costs(NOW)
-    assert result["state"] == "ready"
-    assert selected == ["config-file" if explicit_profile else "env"]
+    assert result["state"] == ("ready" if explicit_profile else "not_configured")
+    assert selected == (["config-file"] if explicit_profile else [])
 
 
 def test_legacy_profile_only_snapshot_is_untouched_and_not_trusted(aws):
@@ -316,7 +320,7 @@ def test_frozen_auth_objects_and_private_snapshots_do_not_reveal_credentials(aws
     from services.costs.aws import prepare_aws
 
     _, directory = aws
-    prepared = prepare_aws(expected_account=FIRST)
+    prepared = prepare_aws("test-profile", expected_account=FIRST)
     assert "PRIVATE" not in repr(prepared) + repr(prepared.credentials)
     service.read_aws_costs(NOW)
     assert all("PRIVATE" not in path.read_text() for path in directory.glob("*.json"))

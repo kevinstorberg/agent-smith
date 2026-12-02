@@ -52,7 +52,6 @@ def sync_mcp(agent: str, dry_run: bool) -> list[str]:
     dest = Path(cfg["mcp_file"]).expanduser()
 
     defaults = read_env_file(REPO_ROOT / ".env.default")
-    app_env = os.environ.get("APP_ENV", "development")
     servers, errors = {}, []
     for name, srv in collect_tools_from_db(agent).items():
         try:
@@ -63,7 +62,7 @@ def sync_mcp(agent: str, dry_run: bool) -> list[str]:
         unusable = unusable_env_references(srv, environ, defaults)
         if unusable:
             errors.append(
-                f"{name} not deployed to {agent}: set {', '.join(unusable)} in .env.{app_env} "
+                f"{name} not deployed to {agent}: set {', '.join(unusable)} in .env "
                 "(unset, or still the .env.default placeholder)"
             )
         else:

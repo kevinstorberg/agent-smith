@@ -112,7 +112,7 @@ def build_graph():
         entries = await asyncio.to_thread(
             _recent_draft_entries, state["project"] or None, days
         )
-        model = build_chat_model("curator_reader", fallback_role="curator")
+        model = build_chat_model("curator_reader")
         return {
             "plan_findings": await _digest(
                 model, "plan", entries, guidance=_DRAFT_DIGEST_GUIDANCE
@@ -124,7 +124,7 @@ def build_graph():
         entries = await asyncio.to_thread(
             _recent_memory_entries, state["project"] or None, days
         )
-        model = build_chat_model("curator_reader", fallback_role="curator")
+        model = build_chat_model("curator_reader")
         return {"memory_findings": await _digest(model, "memory", entries)}
 
     async def _propose(state: State) -> dict:

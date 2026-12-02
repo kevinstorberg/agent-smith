@@ -54,18 +54,16 @@ def test_production_cannot_select_test_database():
         )
 
 
-def test_environment_selects_only_requested_overrides_and_preserves_process_values(
-    tmp_path,
-):
+def test_test_environment_never_reads_normal_configuration(tmp_path):
     (tmp_path / ".env.default").write_text("SHARED=default\nDASHBOARD_PORT=7654\n")
-    (tmp_path / ".env.development").write_text("SHARED=dev\nDEV_ONLY=yes\n")
-    (tmp_path / ".env.production").write_text("SHARED=prod\nPRODUCTION_ONLY=secret\n")
-    result = environment(tmp_path, "development", {"SHARED": "process"})
+    (tmp_path / ".env").write_text(
+        "SHARED=PRIVATE\nDATABASE_URL=postgresql://private/production\n"
+    )
+    result = environment(tmp_path, "test", {"SHARED": "process"})
     assert result["SHARED"] == "process"
-    assert result["DEV_ONLY"] == "yes"
-    assert "PRODUCTION_ONLY" not in result
-    assert result["DASHBOARD_PORT"] == "7655"
-    assert result["MEMORY_STORE_PATH"] == str(tmp_path / "memory_store/development")
+    assert "DATABASE_URL" not in result
+    assert result["APP_ENV"] == "test"
+    assert result["MEMORY_STORE_PATH"] == str(tmp_path / "memory_store/test")
 
 
 def test_production_database_creation_fails_before_connect(monkeypatch):
@@ -167,9 +165,7 @@ def test_production_memory_store_must_already_exist(tmp_path):
 def test_nonproduction_memory_path_cannot_alias_production(tmp_path):
     from scripts.shared.database_safety import validate_memory_target
 
-    (tmp_path / ".env.production").write_text(
-        f"MEMORY_STORE_PATH={tmp_path / 'production'}\n"
-    )
+    (tmp_path / ".env").write_text(f"MEMORY_STORE_PATH={tmp_path / 'production'}\n")
     with pytest.raises(ValueError, match="matches production"):
         validate_memory_target(
             tmp_path,
@@ -183,10 +179,8 @@ def test_nonproduction_memory_path_cannot_alias_production(tmp_path):
 def test_nonproduction_pinecone_index_cannot_alias_production(tmp_path):
     from scripts.shared.database_safety import validate_memory_target
 
-    (tmp_path / ".env.production").write_text(
-        "MEMORY_BACKEND=pinecone\nPINECONE_INDEX=live\n"
-    )
-    with pytest.raises(ValueError, match="matches production"):
+    (tmp_path / ".env").write_text("MEMORY_BACKEND=pinecone\nPINECONE_INDEX=live\n")
+    with pytest.raises(ValueError, match="remote memory"):
         validate_memory_target(
             tmp_path,
             {"APP_ENV": "test", "MEMORY_BACKEND": "pinecone", "PINECONE_INDEX": "live"},

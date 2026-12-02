@@ -9,6 +9,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from services.costs.aws import fetch_aws, month_window, prepare_aws
+from services.aws_settings import AwsSettings
 from services.costs.cache import SnapshotCache
 from services.costs.pinecone_pricing import (
     STANDARD_MONTHLY_MINIMUM_USD,
@@ -56,19 +57,16 @@ def read_aws_costs(now: datetime | None = None) -> dict:
                 "error": None,
                 "message": "Enable AWS_COSTS_ENABLED=true and configure read-only AWS billing credentials; Cost Explorer charges $0.01 per API page.",
             }
-        expected = values.get("AWS_COSTS_ACCOUNT_ID", "")
+        expected = values.get("AWS_ACCOUNT_ID", "")
         if not valid_aws_account(expected):
             raise ProviderFailure(
                 "not_configured",
-                "Set AWS_COSTS_ACCOUNT_ID to the verified application account's 12-digit ID before enabling billing reads.",
+                "Set AWS_ACCOUNT_ID to the verified application account's 12-digit ID before enabling billing reads.",
             )
-        profile = values.get("AWS_COSTS_PROFILE") or None
-        if profile is not None and (
-            len(profile) > 256 or any(ord(character) < 32 for character in profile)
-        ):
-            raise ValueError("AWS_COSTS_PROFILE must be a valid AWS profile name")
+        aws = AwsSettings.from_env(values)
+        profile = aws.profile
         prepared = prepare_aws(profile, expected_account=expected)
-        scope = f"account-v1:{prepared.account_id}:target:{expected}:{prepared.profile_name or 'default-chain'}:{values.get('AWS_CONFIG_FILE', '')}:{values.get('AWS_SHARED_CREDENTIALS_FILE', '')}:{month_window(now)[0]}"
+        scope = f"account-v1:{prepared.account_id}:target:{expected}:{prepared.profile_name}:{values.get('AWS_CONFIG_FILE', '')}:{values.get('AWS_SHARED_CREDENTIALS_FILE', '')}:{month_window(now)[0]}"
         cache = SnapshotCache(cache_directory(values), "aws", scope)
 
         def validate(report: dict | None) -> None:
@@ -101,7 +99,7 @@ def read_aws_costs(now: datetime | None = None) -> dict:
             "report": None,
             "error": {
                 "code": "configuration_error",
-                "message": "Check cost cache access, AWS_COSTS_PROFILE and AWS_COSTS_ENABLED (true or false).",
+                "message": "Check cost cache access, AWS_PROFILE and AWS_COSTS_ENABLED (true or false).",
             },
         }
 

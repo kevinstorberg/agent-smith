@@ -228,7 +228,7 @@ def probe_database(
 import os
 from contextlib import closing
 import psycopg2
-url = os.environ['DATABASE_URL_' + os.environ['APP_ENV'].upper()]
+url = os.environ['DATABASE_URL']
 with closing(psycopg2.connect(url, connect_timeout=5, options='-c default_transaction_read_only=on -c statement_timeout=5000')) as connection:
     with connection.cursor() as cursor:
         cursor.execute('SELECT 1')

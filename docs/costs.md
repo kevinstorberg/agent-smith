@@ -6,14 +6,19 @@ Set the verified application account in your normal environment file, then resta
 
 ```dotenv
 AWS_COSTS_ENABLED=true
-AWS_COSTS_ACCOUNT_ID=REPLACE_WITH_VERIFIED_ACCOUNT_ID
-# Optional existing named profile; otherwise use the normal SDK credential chain.
-# AWS_COSTS_PROFILE=existing-profile
+AWS_ACCOUNT_ID=REPLACE_WITH_VERIFIED_ACCOUNT_ID
+AWS_PROFILE=existing-profile
+AWS_REGION=us-east-1
 ```
 
 The account ID is a safety pin, not a credential. Enabled costs without a valid pin now show `not_configured`; set the verified pin before restarting the updated application. The identity needs `ce:GetCostAndUsage`, and Cost Explorer must be enabled for that account. Each enabled read verifies the current identity with a bounded, nonbillable STS `GetCallerIdentity` call before accessing cached billing. A mismatch displays the expected and selected accounts without querying Cost Explorer or showing another account's report.
 
-The normal SDK credential chain supports existing IAM roles, `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` (plus `AWS_SESSION_TOKEN` for temporary credentials), and existing login profiles. Browser sign-in is not required when valid noninteractive credentials already exist. Only an explicit `AWS_COSTS_PROFILE` selects a profile ahead of ENV credentials; the ordinary `AWS_PROFILE` variable retains native SDK precedence. Existing `aws login` profiles are supported through `boto3[crt]`; to authenticate a dedicated profile without changing the default, use `aws login --profile agent-smith --region us-east-1`, then select it with `AWS_COSTS_PROFILE=agent-smith`. Bedrock API keys and PostgreSQL credentials do not authorize Cost Explorer. Credentials remain server-side.
+AWS costs use the same explicit `AWS_PROFILE`, `AWS_ACCOUNT_ID`, and `AWS_REGION`
+configuration as Bedrock. Existing login/SSO, role, and credential-process profiles
+are supported; ambient access keys and instance/container credentials cannot substitute
+for the configured profile. Cost Explorer uses its required `us-east-1` endpoint.
+Bedrock API keys and PostgreSQL credentials do not authorize Cost Explorer.
+Credentials remain server-side; no keys belong in this document or the tracked template.
 
 Cost Explorer charges **$0.01 per paginated request**. Successful reports are cached for 24 hours; failures retry after at least 30 minutes, capped at three attempts per UTC day. Dashboard polling every 15 seconds repeats the free identity check and reuses the paid-report cache. STS and any subsequent billing request use the same captured credentials. Account/profile/month scopes isolate reports; rotating credentials within the same account does not force another paid request. Reports also carry an explicit account ID that must match the verified pin before display. Legacy unbound cache files are left untouched and ignored. Each actual provider request is logged through the existing observability layer. Missing access and failed refreshes display explicitly, and previous reports remain visibly stale rather than becoming zero.
 
@@ -25,7 +30,7 @@ Private snapshots use the existing atomic JSON writer and cross-process lock in 
 
 The Pinecone provider uses the [documented Prometheus monitoring interface](https://docs.pinecone.io/guides/production/monitoring), available on Standard, without CSV imports or an Enterprise upgrade. It observes counters going forward; it cannot retrieve historical invoices or usage before monitoring began.
 
-Put these settings in the selected environment file, such as `.env.production`, and restart through the normal launcher:
+Put these settings in the ignored `.env` file, and restart through the normal launcher:
 
 1. Set `PINECONE_COSTS_ENABLED=true`.
 2. Set `PINECONE_PROJECT_ID` to the ID from your Pinecone project's settings/list, and set the existing server-side `PINECONE_API_KEY` for that project.

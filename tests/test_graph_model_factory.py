@@ -15,18 +15,18 @@ from services.graphs import model_factory
 from services.graphs.model_config import BedrockApiKeyAuth, GraphModelConfig
 from services.graphs.model_factory import ModelOutputTruncatedError, build_chat_model
 
-API_KEY = "bedrock-test-key-0123456789abcdef"
+API_KEY = "bedrock-test-key-0000000000000000"
 RUNTIME_US_EAST_1 = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"
 
 FACTORY_ENV = {
-    "GRAPH_MODEL_PROVIDER": "bedrock",
-    "GRAPH_MODEL_REGION": "us-east-1",
-    "GRAPH_MODEL_TEMPERATURE": "1.0",
-    "GRAPH_MODEL_TOP_P": "0.95",
-    "GRAPH_MODEL_MAX_TOKENS": "8192",
-    "GRAPH_MODEL_MAX_RETRIES": "6",
-    "GRAPH_MODEL_REQUEST_TIMEOUT": "300",
-    "GRAPH_MODEL_STREAMING": "false",
+    "MODEL_PROVIDER": "bedrock",
+    "AWS_REGION": "us-east-1",
+    "MODEL_TEMPERATURE": "1.0",
+    "MODEL_TOP_P": "0.95",
+    "MODEL_MAX_TOKENS": "8192",
+    "MODEL_MAX_RETRIES": "6",
+    "MODEL_REQUEST_TIMEOUT": "300",
+    "MODEL_STREAMING": "false",
     "BIG_MODEL_ID": "us.moonshotai.kimi-k3",
     "BIG_MODEL_SERVER_URL": "https://bedrock-runtime.{region}.amazonaws.com/openai/v1",
     "BIG_MODEL_MAX_TOKENS": "16384",
@@ -34,14 +34,17 @@ FACTORY_ENV = {
     "SMALL_MODEL_SERVER_URL": "https://bedrock-mantle.{region}.api.aws/v1",
     "OPINION_MODEL_PRESET": "BIG",
     "OPINION_GRADER_MODEL_PRESET": "SMALL",
-    "OPINION_MODEL_SERVER_API_KEY": API_KEY,
+    "MODEL_AUTH_MODE": "api_key",
+    "MODEL_API_KEY": API_KEY,
 }
 
 
 @pytest.fixture
 def model_env(monkeypatch):
     """os.environ holding only FACTORY_ENV's graph model settings."""
-    for name in [name for name in os.environ if "_MODEL_" in name]:
+    for name in [
+        name for name in os.environ if ("_MODEL_" in name or name.startswith("MODEL_"))
+    ]:
         monkeypatch.delenv(name)
     for name, value in FACTORY_ENV.items():
         monkeypatch.setenv(name, value)
@@ -86,12 +89,14 @@ def test_shipped_memory_adapter_uses_preset_timeout_without_inheriting_retries(
     for name, value in read_env_file(
         Path(__file__).resolve().parents[1] / ".env.default"
     ).items():
-        if "_MODEL_" in name:
+        if "_MODEL_" in name or name.startswith("MODEL_"):
             model_env.setenv(
                 name, API_KEY if name.endswith("_MODEL_SERVER_API_KEY") else value
             )
 
-    build_chat_model("meeting_memory", fallback_role="curator")
+    model_env.setenv("MODEL_AUTH_MODE", "api_key")
+    model_env.delenv("OPINION_MODEL_PRESET")
+    build_chat_model("meeting_memory")
 
     captured = captured_adapter_kwargs
     assert captured["model"] == "us.moonshotai.kimi-k3"
@@ -101,7 +106,7 @@ def test_shipped_memory_adapter_uses_preset_timeout_without_inheriting_retries(
 
 
 def test_grader_role_builds_from_its_own_preset(model_env, captured_adapter_kwargs):
-    build_chat_model("opinion_grader", fallback_role="opinion")
+    build_chat_model("opinion_grader")
 
     assert captured_adapter_kwargs["model"] == "qwen.qwen3-coder-480b-a35b-instruct"
     assert (
@@ -194,7 +199,7 @@ def _guarded(
 ) -> _FixedReplyModel:
     config = GraphModelConfig(
         role="opinion",
-        settings_chain=("OPINION", "BIG", "GRAPH"),
+        settings_chain=("OPINION", "BIG", "MODEL"),
         provider="bedrock",
         model_id="us.moonshotai.kimi-k3",
         server_url=RUNTIME_US_EAST_1,
@@ -222,10 +227,7 @@ def test_truncated_reply_raises_through_ainvoke():
     message = str(failure.value)
     assert "Graph model role 'opinion' (us.moonshotai.kimi-k3)" in message
     assert "64-token output cap" in message
-    assert (
-        "OPINION_MODEL_MAX_TOKENS, BIG_MODEL_MAX_TOKENS, GRAPH_MODEL_MAX_TOKENS"
-        in message
-    )
+    assert "OPINION_MODEL_MAX_TOKENS, BIG_MODEL_MAX_TOKENS, MODEL_MAX_TOKENS" in message
 
 
 def test_truncated_reply_raises_through_invoke():
@@ -258,9 +260,10 @@ def test_profile_mode_builds_a_lazy_callable_without_static_key_fallback(
     from services.graphs import bedrock_auth
     from services.graphs.bedrock_auth import BedrockProfileTokenProvider
 
-    model_env.setenv("GRAPH_MODEL_AUTH_MODE", "aws_profile")
-    model_env.setenv("GRAPH_MODEL_AWS_PROFILE", "test-profile")
-    model_env.setenv("GRAPH_MODEL_AWS_ACCOUNT_ID", "111122223333")
+    model_env.delenv("MODEL_API_KEY", raising=False)
+    model_env.setenv("MODEL_AUTH_MODE", "aws_profile")
+    model_env.setenv("AWS_PROFILE", "test-profile")
+    model_env.setenv("AWS_ACCOUNT_ID", "111122223333")
     monkeypatch.setattr(
         bedrock_auth,
         "Session",
@@ -278,9 +281,10 @@ def test_profile_model_guard_blocks_before_any_aws_access(model_env, monkeypatch
     from services.graphs import bedrock_auth
     from scripts.shared.automated_tests import PaidModelCallBlocked
 
-    model_env.setenv("GRAPH_MODEL_AUTH_MODE", "aws_profile")
-    model_env.setenv("GRAPH_MODEL_AWS_PROFILE", "test-profile")
-    model_env.setenv("GRAPH_MODEL_AWS_ACCOUNT_ID", "111122223333")
+    model_env.delenv("MODEL_API_KEY", raising=False)
+    model_env.setenv("MODEL_AUTH_MODE", "aws_profile")
+    model_env.setenv("AWS_PROFILE", "test-profile")
+    model_env.setenv("AWS_ACCOUNT_ID", "111122223333")
     monkeypatch.setattr(
         bedrock_auth,
         "Session",

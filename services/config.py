@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-APP_ENV: str = os.environ.get("APP_ENV", "development")
+APP_ENV: str = os.environ.get("APP_ENV", "production")
 
 _repo_root = Path(__file__).resolve().parent.parent
 
@@ -17,14 +17,19 @@ from scripts.shared.database_safety import (
 )
 
 load_dotenv(_repo_root)
+APP_ENV = os.environ["APP_ENV"]
+if APP_ENV != "test":
+    from scripts.shared.settings import configuration_report
+
+    configuration_report(dict(os.environ))
 
 from scripts.shared.agents import AGENT_TARGETS, VIRTUAL_AGENTS
 
-_db_var = f"DATABASE_URL_{APP_ENV.upper()}"
+_db_var = "DATABASE_URL"
 DATABASE_URL: str = os.environ.get(_db_var, "")
 if not DATABASE_URL:
     raise SystemExit(
-        f"{_db_var} is required for APP_ENV={APP_ENV}. Set it in .env.{APP_ENV}"
+        f"{_db_var} is required. Set it in .env; automated tests receive a disposable database from ./audit.sh"
     )
 
 validate_database_target(

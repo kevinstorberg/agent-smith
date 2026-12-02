@@ -13,20 +13,10 @@ from botocore.session import Session
 from scripts.shared.automated_tests import require_model_calls_allowed
 from services.graphs.model_config import BedrockProfileAuth, bedrock_profile_region
 from services.observability import billable_operation
+from services.aws_settings import restrict_credential_providers
 
 _TOKEN_EXPIRY = timedelta(minutes=15)
 _logger = logging.getLogger(__name__)
-_PROFILE_CREDENTIAL_PROVIDERS = frozenset(
-    {
-        "assume-role",
-        "assume-role-with-web-identity",
-        "sso",
-        "shared-credentials-file",
-        "login",
-        "custom-process",
-        "config-file",
-    }
-)
 
 
 class BedrockAuthenticationError(RuntimeError):
@@ -91,23 +81,17 @@ class BedrockProfileTokenProvider:
                         ignore_configured_endpoint_urls=True,
                     )
                 )
-                resolver = session.get_component("credential_provider")
-                # An empty named profile must not fall through to ambient host credentials.
-                for provider in tuple(resolver.providers):
-                    if provider.METHOD not in _PROFILE_CREDENTIAL_PROVIDERS:
-                        resolver.remove(provider.METHOD)
+                restrict_credential_providers(session)
                 self._session = session
             credentials = self._session.get_credentials()
             if credentials is None:
-                raise BedrockAuthenticationError(
-                    "GRAPH_MODEL_AWS_PROFILE has no AWS credentials"
-                )
+                raise BedrockAuthenticationError("AWS_PROFILE has no AWS credentials")
             return credentials.get_frozen_credentials()
         except BedrockAuthenticationError:
             raise
         except Exception:
             raise BedrockAuthenticationError(
-                "Unable to resolve GRAPH_MODEL_AWS_PROFILE credentials"
+                "Unable to resolve AWS_PROFILE credentials"
             ) from None
 
     def _verify_account(self, frozen: ReadOnlyCredentials) -> None:
@@ -136,12 +120,12 @@ class BedrockProfileTokenProvider:
                     response = client.get_caller_identity()
         except Exception:
             raise BedrockAuthenticationError(
-                "Unable to verify GRAPH_MODEL_AWS_PROFILE with AWS STS"
+                "Unable to verify AWS_PROFILE with AWS STS"
             ) from None
         if (
             not isinstance(response, dict)
             or response.get("Account") != self._authentication.expected_account_id
         ):
             raise BedrockAuthenticationError(
-                "AWS profile account does not match GRAPH_MODEL_AWS_ACCOUNT_ID"
+                "AWS profile account does not match AWS_ACCOUNT_ID"
             )

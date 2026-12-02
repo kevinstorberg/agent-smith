@@ -44,11 +44,11 @@ database target, so unreachable databases or rejected credentials fail before sh
 Generate the ERD separately with `./erd.sh` (requires native Graphviz).
 
 ```sh
-./run.sh dev                 # API with reload on 7655, Vite UI on 4321
+./run.sh dev                 # same backend configuration on 7654, Vite UI on 4321
 ./run.sh -d                  # production in the background (restarts it if running)
 ./run.sh --status            # inspect production process
 ./run.sh --stop              # graceful shutdown of this checkout's production process
-./run.sh dev --stop          # stop development
+./run.sh dev --stop          # stop this application instance
 ./run.sh -nc                 # force frontend rebuild; also accepts --rebuild
 ./run.sh --help              # help without activation, Git, or startup requirements
 ```
@@ -58,12 +58,12 @@ Override it with `AGENT_SMITH_VENV_ACTIVATE`; paths containing spaces are suppor
 Explicit `AGENT_SMITH_PYTHON` and `LAUNCH_PYTHON` interpreter overrides remain supported.
 Help, status, and stop bypass activation and Git/update prerequisites.
 
-Launch modes select `.env.development` and `.env.production` respectively. Override
-ports with `DASHBOARD_PORT` and `DEV_FRONTEND_PORT`. Servers bind to loopback by
-default; set `DASHBOARD_HOST` explicitly for remote access. Background launch reports
-that startup has begun; inspect `.runtime/<environment>.log` for readiness/failures.
-Use separate checkouts for active development and production so dependency refreshes
-and frontend builds cannot alter the deployed checkout.
+Both launch modes use `.env.default` plus one ignored `.env`; `dev` changes the frontend
+workflow and uses the same database, credentials, backend port, and process lock.
+It is a live application mode, so use a separate checkout with its own `.env` when
+working against different resources. Override ports with `DASHBOARD_PORT` and
+`DEV_FRONTEND_PORT`. Servers bind to loopback unless `DASHBOARD_HOST` is configured.
+Background readiness/failures are recorded in `.runtime/production.log`.
 
 ### Action logs
 
@@ -503,7 +503,7 @@ rewriting old memories or rerunning their meetings. Agents can use `tags` and
 `memory_search(query="MFA follow-up", tags=["security"], meeting_only=True)`.
 Defaults to LanceDB (local, stored in `memory_store/`). The supported backends are
 `lancedb`, `pinecone`, and `pgvector`. The pgvector backend uses the existing
-`DATABASE_URL_<ENV>` database and the Alembic-managed `memories` table:
+`DATABASE_URL` database and the Alembic-managed `memories` table:
 
 ```env
 MEMORY_BACKEND=pgvector
@@ -586,7 +586,7 @@ summary. Automatic participant inference is disabled. The separate `persona` gra
 reads saved transcripts and develops cumulative Profiles. Each workflow has its own job,
 lease and retry state; failure in one does not block the other. Neither graph creates tickets.
 
-Set source configuration and the real API key only in the gitignored `.env.production`:
+Set source configuration and the real API key only in the gitignored `.env`:
 
 ```env
 MEETING_SOURCES_JSON={"granola":{"provider":"granola","account_key":"personal","api_key_env":"GRANOLA_API_KEY","project":null,"provider_options":{}}}
@@ -610,7 +610,7 @@ change. Folder/project configuration changes reset the connection's incremental 
 while retaining prior stored context. Provider/account switches retain their independent records.
 
 Probe the real API, then verify the graph, persistence, and MCP reader in an owned disposable
-database. These commands load only meeting settings/credentials from `.env.production` and
+database. These commands load only meeting settings/credentials from `.env` and
 never use its database target. Native PostgreSQL/pgvector and `POSTGRES_BIN` follow the test
 prerequisites below. Output contains counts and verification flags, without meeting content.
 
@@ -1123,10 +1123,11 @@ PATH="$PWD/.ci-tools-venv/bin:$PATH" .ci-tools-venv/bin/python -m pre_commit run
 Workflow lint uses actionlint; shell lint checks every tracked shell script with
 ShellCheck. All added checks use public-repository guards and standard runners.
 
-For direct `pytest tests/` invocations, set `APP_ENV=test` and `DATABASE_URL_TEST`
-to a dedicated loopback database ending in `_test`. Remote targets and targets
-matching configured production are rejected before connecting. Prefer `./audit.sh`
-for automatic isolation.
+Use `./audit.sh` for disposable PostgreSQL and local memory. Direct `pytest tests/`
+requires `DATABASE_URL` pointing to a dedicated loopback database ending in `_test`
+and `MEMORY_STORE_PATH` inside a disposable temporary directory. Test collection
+forces automated mode, removes inherited provider credentials, disables tracing,
+blocks paid model/AWS requests, and never reads `.env` or legacy override files.
 
 ## Evals
 
@@ -1139,18 +1140,17 @@ and picked up automatically at test time.
 ```
 
 Runs directly against the selected application database; the dashboard need not be
-running. Defaults to production for compatibility; use `./evals.sh --env development`
-to evaluate development suites. Evals intentionally record results in that database.
+running. Uses the application connection configured in `.env`; evals intentionally record
+results in that database.
 This is an explicit live, potentially billable workflow, separate from automated tests;
 `./evals.sh` enables live-evaluation collection and refuses to run in automated mode.
-Configure via `EVAL_MODEL`, `EVAL_JUDGE_MODEL`, and `EVAL_THRESHOLD` in the selected
-environment's `.env.*` file.
+Configure via `EVAL_MODEL`, `EVAL_JUDGE_MODEL`, and `EVAL_THRESHOLD` in `.env`.
 
 ## Database
 
 Postgres stores harness items, eval configs, eval results, plans, meeting context, and—when
 `MEMORY_BACKEND=pgvector`—memory content, metadata, and embeddings.
-Schema is managed by Alembic. Development/test migrations run on application startup.
+Schema is managed by Alembic. Disposable test migrations run on application startup.
 An explicit production `./run.sh` invocation now applies forward upgrades before its
 frontend build and server start; the application itself still only checks schema
 compatibility. Production
@@ -1158,19 +1158,14 @@ database creation and direct production Alembic commands (including downgrade) a
 blocked. Standalone forward-upgrade commands require explicit database-name confirmation after review:
 
 ```sh
-./db.sh development
 ./db.sh production --confirm-database <production-database-name>
 ```
 
-Set `DATABASE_URL_DEVELOPMENT`, `DATABASE_URL_TEST`, or `DATABASE_URL_PRODUCTION`
-in the corresponding `.env.*` file. Existing external production databases and data
-remain in place. Install pgvector before initializing new local databases. Development
-and test cannot select the configured production target.
-
-For a new development database on an already running native PostgreSQL server, use
-`APP_ENV=development .venv/bin/python -m services.db.create`, then `./run.sh dev`.
-PostgreSQL is optional on the application host when the selected application database
-already runs elsewhere; its native server binaries are required for isolated audits.
+Set one `DATABASE_URL` in `.env`, including PostgreSQL credentials and TLS parameters.
+Existing external databases and data remain in place. Install pgvector before
+initializing a new database that uses it. Production database creation is disabled;
+provision it explicitly outside the launcher. Native PostgreSQL server binaries are
+needed on this host only for disposable audits when the application database runs elsewhere.
 
 Application guards do not restrict arbitrary SQL clients. Use a production runtime
 role that does not own schemas/tables and lacks database/schema creation permissions;
@@ -1182,71 +1177,89 @@ introduced, and existing roles or grants are not changed automatically.
 
 ## Environment
 
-`.env.default` contains committed defaults. Each environment has its own override file
-(`.env.development`, `.env.test`, `.env.production`) — all gitignored. Defaults are
-overridden by the selected environment file, then explicit process variables.
-`APP_ENV` defaults to development for Python entry points; `./run.sh` explicitly
-selects production for compatibility. Local memory paths default to separate
-`memory_store/<environment>` directories; shared production paths/indexes are rejected
-in development and test.
+The complete configuration is committed `.env.default` defaults plus one gitignored
+`.env` containing this device's overrides and credentials. Python entry points and
+both launcher modes use the same configuration; no development file is required.
 
-See `.env.default` for all available configuration options.
-
-### Bedrock authentication
-
-`GRAPH_MODEL_AUTH_MODE=api_key` preserves per-role `MODEL_SERVER_API_KEY`
-authentication. Configure profile routing separately on each device in its local,
-gitignored environment override: `.env.production` for `./run.sh`, or
-`.env.development` for `./run.sh dev`. Keep committed `.env.default` generic.
-
-These settings belong to each local Agent Smith server process. A remote MCP
-client uses the AWS account configured on the server it calls.
-
-On the work device, set the work AWS profile and account:
+A minimal profile-based configuration looks like this (replace every placeholder):
 
 ```dotenv
-GRAPH_MODEL_AUTH_MODE=aws_profile
-GRAPH_MODEL_AWS_PROFILE=WORK_AWS_PROFILE
-GRAPH_MODEL_AWS_ACCOUNT_ID=WORK_AWS_ACCOUNT_ID
+DATABASE_URL=postgresql://USERNAME:PASSWORD@DB_HOST:5432/DB_NAME?sslmode=verify-full&sslrootcert=/absolute/path/ca.pem
+AWS_PROFILE=your-work-profile
+AWS_ACCOUNT_ID=123456789012
+AWS_REGION=us-east-1
+MEMORY_STORE_PATH=/absolute/path/to/existing/memory_store
 ```
 
-On the personal device, replace these placeholders with its own AWS profile and
-12-digit account ID in that device's override file:
+`DATABASE_URL` owns database targeting and credentials. `AWS_PROFILE`,
+`AWS_ACCOUNT_ID`, and `AWS_REGION` own AWS targeting and authentication for Bedrock
+and enabled AWS features. The explicit profile must already exist in your AWS
+configuration. It may use login/SSO, assume-role, a credential process, or credentials
+stored by your AWS tooling. Ambient access keys, instance/container credentials, and
+custom AWS endpoint overrides cannot replace it. Cost Explorer uses its required
+`us-east-1` service endpoint and the same profile/account.
 
-```dotenv
-GRAPH_MODEL_AUTH_MODE=aws_profile
-GRAPH_MODEL_AWS_PROFILE=YOUR_PERSONAL_AWS_PROFILE
-GRAPH_MODEL_AWS_ACCOUNT_ID=YOUR_PERSONAL_12_DIGIT_ACCOUNT_ID
-```
+Defaults select `MODEL_PROVIDER=bedrock`, `MODEL_AUTH_MODE=aws_profile`, and
+`MODEL_PRESET=KIMI_K3`. Each graph, including meeting summaries and Action Item
+proposals, uses those settings. Speaker attribution and Qwen chat explicitly select
+their own named models. Set `<ROLE>_MODEL_PRESET` to override a particular role.
+Model definitions live once in `.env.default`; a role's tuning settings override its
+selected preset, which overrides documented `MODEL_*` tuning defaults. Parent graph
+roles never supply credentials or settings to child roles. Region and authentication
+always remain application-wide.
 
-The named profile must exist in the local AWS configuration on that device.
-Changing a device's profile/account needs no repository changes; the model roles
-and their configured models remain the same.
+For explicit standalone Bedrock key authentication, set `MODEL_AUTH_MODE=api_key`
+and a single `MODEL_API_KEY` in `.env`. Never commit the key. API key mode does not
+verify an AWS account through STS; the key's issuing account determines model usage.
+Enabled AWS costs still require the explicit profile and account. Setting
+`MODEL_API_KEY` in profile mode is an error instead of silently ignoring it.
 
-Profile authentication is application-wide; role/preset overrides are rejected.
-Configured static model keys are unused in this mode. Each HTTP attempt resolves
-fresh credentials from the explicit named profile, freezes them, verifies their
-account with STS, and signs a 15-minute Bedrock bearer token. Changed credentials
-are reverified; unchanged credentials reuse the previous identity check. Account
-mismatches, missing credentials, or expired login sessions stop the request.
-Ambient host credentials and custom AWS endpoint overrides cannot substitute for
-the configured profile. Bedrock Runtime uses `/openai/v1`; Mantle supports `/v1`
-and `/openai/v1` according to the model card.
+Duplicate assignments, obsolete settings, invalid model fields, and conflicting
+values between `.env` and the process environment fail with variable names only.
+Identical inherited values are accepted so managed child processes can start.
+Settings in `.env.default` are documented defaults; `.env` or process values override
+them. Do not define the same setting differently in both sources.
 
-Before activating the settings and restarting, run this read-only check with the
-application's Python environment, replacing the placeholders with that device's
-profile and expected account:
+Validate and print the resolved model/account settings without connecting to any
+service or displaying credentials:
 
 ```sh
-python -m scripts.check_bedrock_auth --profile YOUR_DEVICE_AWS_PROFILE --expected-account YOUR_DEVICE_12_DIGIT_ACCOUNT_ID --region us-east-1
+.venv/bin/python -m scripts.manage config
 ```
 
-It verifies the same credential snapshot through STS and lists Mantle models;
-it invokes no model and prints only profile, account, region, and model count.
-The profile needs access to STS and its login/role refresh service, the endpoint's
-bearer-token action, and the relevant model permissions. Automated tests block
-credential resolution and AWS calls. Switching authentication changes the request
-identity; it does not establish the account's consolidated billing payer.
+This checks configuration structure, not credentials or connectivity. When ready,
+the separate explicit read-only AWS check verifies the profile with STS and lists
+Mantle models without invoking one:
+
+```sh
+.venv/bin/python -m scripts.check_bedrock_auth --profile YOUR_PROFILE --expected-account YOUR_12_DIGIT_ACCOUNT_ID --region us-east-1
+```
+
+Bedrock freezes profile credentials, verifies their account, and signs short-lived
+tokens. Account mismatches or expired sessions stop requests. This chooses the
+request account; it does not establish an AWS organization's consolidated payer.
+
+### Migrating existing configuration
+
+Existing `.env.production`, `.env.development`, or `.env.test` files cause normal
+startup to stop with migration instructions. Tests ignore them. No credential files
+are rewritten or copied automatically, and this PR does not switch any device's
+running service or AWS account.
+
+1. Prepare one ignored `.env` locally from the settings you intend this device to use.
+2. Replace `DATABASE_URL_PRODUCTION` or `DATABASE_URL_DEVELOPMENT` with `DATABASE_URL`.
+3. Replace `GRAPH_MODEL_AWS_PROFILE`/`AWS_COSTS_PROFILE` with one `AWS_PROFILE`, and
+   their account selectors with one `AWS_ACCOUNT_ID`; resolve disagreements explicitly.
+4. Replace `GRAPH_MODEL_REGION` and role-specific regions with one `AWS_REGION`.
+5. Replace other `GRAPH_MODEL_*` tuning names with `MODEL_*`, using `MODEL_PRESET`
+   for the default model and explicit role overrides only where needed.
+6. Remove per-role/preset `*_MODEL_SERVER_API_KEY` settings; use the profile or one
+   explicit `MODEL_API_KEY` with `MODEL_AUTH_MODE=api_key`.
+7. Move legacy files outside the checkout, check with `scripts.manage config`, then
+   restart through the normal launcher when ready.
+
+Keep every real `.env` and AWS credential file private. Tests use temporary resources,
+strip inherited credentials, and block paid model requests even with live eval opt-in.
 
 ## Existing installations
 
@@ -1254,7 +1267,7 @@ The code migration does not stop existing services or remove Docker volumes. Kee
 those volumes and verified backups until native production has been checked. Existing
 external PostgreSQL and Pinecone data stay in place; retain their URLs/backend settings.
 For LanceDB, copy the existing `memory_store` volume while the old writer is stopped,
-verify the copy, and set an absolute `MEMORY_STORE_PATH` in `.env.production`. Production
+verify the copy, and set an absolute `MEMORY_STORE_PATH` in `.env`. Production
 refuses an absent/empty store rather than silently starting with no memories. An entirely
 new installation can use pgvector or a separately initialized LanceDB store.
 
@@ -1262,13 +1275,13 @@ Replace certificate paths such as `/certs/rds-global-bundle.pem` in database URL
 the existing host certificate path. Keep TLS verification enabled. Recheck stored job
 commands for Linux-specific tools and `/app` paths: native jobs run as the launching
 user. Agent config files are accessed directly in that user's home directory. Only one
-application process per environment is launched; do not add Uvicorn workers, because
+application process per checkout is launched; do not add Uvicorn workers, because
 the scheduler runs inside each application process. For persistence across reboots,
 manage the production launcher through launchd/systemd under an appropriate user.
 
-Existing development harness tools may contain MCP URLs for the old port 7654. Update
-those development URLs before syncing to agents, or explicitly retain that port in
-`.env.development` while production is stopped. The default production port stays 7654.
+Existing harness tools with old development port 7655 need their MCP URL updated
+or an explicit `DASHBOARD_PORT=7655` in that checkout's `.env`. Both launch modes now
+default to 7654 and share the production process lock.
 
 Native setup requires OS-specific prerequisites; the launcher does not install global
 system packages or automatically change production infrastructure. Linux PostgreSQL

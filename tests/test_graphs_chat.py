@@ -73,8 +73,8 @@ def harness(monkeypatch):
     def fake_get_room(room_id, after_message_id=0):
         return pages["sequence"].pop(0)
 
-    def fake_build_chat_model(role, fallback_role=None):
-        captured["model_roles"].append((role, fallback_role))
+    def fake_build_chat_model(role):
+        captured["model_roles"].append(role)
         return _FakeModel(captured["reply"], captured["model_calls"])
 
     def fake_post(room_id, author, body):
@@ -111,7 +111,7 @@ def test_happy_path_posts_reply_as_registered_participant(harness):
         asyncio.run(dispatch("chat", {"room_id": 42, "participant": "kimi"}))
     )
 
-    assert harness["model_roles"] == [("chat_kimi", "chat")]
+    assert harness["model_roles"] == ["chat_kimi"]
     assert harness["posts"] == [(42, "Kimi", "A helpful reply.")]
     assert result["author"] == "Kimi"
     assert result["message"]["id"] == 99

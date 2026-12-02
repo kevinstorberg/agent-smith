@@ -4,7 +4,10 @@ import os
 import re
 from pathlib import Path
 
-from scripts.shared.automated_tests import sanitize_automated_environment
+from scripts.shared.automated_tests import (
+    automated_tests_enabled,
+    sanitize_automated_environment,
+)
 
 
 def read_env_file(path: Path) -> dict[str, str]:
@@ -19,7 +22,9 @@ def read_env_file(path: Path) -> dict[str, str]:
         key = key.strip()
         val = val.strip().strip("'\"")
         if not separator or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
-            raise ValueError(f"Invalid environment assignment in {path.name}: {key}")
+            raise ValueError(f"Invalid environment assignment in {path.name}")
+        if key in values:
+            raise ValueError(f"Duplicate setting {key} in {path.name}")
         values[key] = val
     return values
 
@@ -27,31 +32,52 @@ def read_env_file(path: Path) -> dict[str, str]:
 def environment(
     harness_root: Path, app_env: str, inherited: dict[str, str] | None = None
 ) -> dict[str, str]:
-    if app_env not in {"development", "test", "production"}:
-        raise ValueError("APP_ENV must be development, test, or production")
-    overrides = read_env_file(harness_root / f".env.{app_env}")
+    if app_env not in {"test", "production"}:
+        raise ValueError(
+            "APP_ENV must be production or test; frontend hot reload uses the same .env"
+        )
     inherited = dict(os.environ if inherited is None else inherited)
+    testing = app_env == "test" or automated_tests_enabled(inherited)
+    if testing:
+        app_env = "test"
+        overrides = {}
+    else:
+        obsolete = [
+            path.name
+            for path in (
+                harness_root / ".env.production",
+                harness_root / ".env.development",
+                harness_root / ".env.test",
+            )
+            if path.exists()
+        ]
+        if obsolete:
+            raise ValueError(
+                f"Migrate {', '.join(obsolete)} to .env; environment-specific files are no longer loaded"
+            )
+        overrides = read_env_file(harness_root / ".env")
+        conflicts = sorted(
+            key
+            for key in overrides
+            if key in inherited and inherited[key] != overrides[key]
+        )
+        if conflicts:
+            raise ValueError(
+                f"Settings conflict between .env and the process environment: {', '.join(conflicts)}"
+            )
+    if not testing:
+        from scripts.shared.settings import validate_setting_names
+
+        validate_setting_names({**inherited, **overrides})
     defaults = read_env_file(harness_root / ".env.default")
-    result = {**defaults, **overrides, **inherited, "APP_ENV": app_env}
-    if (
-        app_env == "development"
-        and "DASHBOARD_PORT" not in overrides
-        and "DASHBOARD_PORT" not in inherited
-    ):
-        result["DASHBOARD_PORT"] = "7655"
+    result = {**defaults, **inherited, **overrides, "APP_ENV": app_env}
     result.setdefault("MEMORY_STORE_PATH", str(harness_root / "memory_store" / app_env))
     sanitize_automated_environment(result)
     return result
 
 
-def _load_env_file(path: Path, override: bool = False) -> None:
-    for key, value in read_env_file(path).items():
-        if override or key not in os.environ:
-            os.environ[key] = value
-
-
 def load_dotenv(harness_root: Path) -> None:
-    app_env = os.environ.get("APP_ENV", "development")
+    app_env = os.environ.get("APP_ENV", "production")
     values = environment(harness_root, app_env)
     sanitize_automated_environment(os.environ)
     os.environ.update(values)

@@ -35,10 +35,10 @@ class ModelOutputTruncatedError(RuntimeError):
     """A completion stopped at its token cap, so its text is incomplete."""
 
 
-def build_chat_model(role: str, fallback_role: str | None = None) -> BaseChatModel:
+def build_chat_model(role: str) -> BaseChatModel:
     # Rubric INFO records include full criteria; owned events retain only invocation metadata.
     logging.getLogger("deepagents.middleware.rubric").setLevel(logging.WARNING)
-    config = load_model_config(role, fallback_role)
+    config = load_model_config(role)
     return _PROVIDER_BUILDERS[config.provider](config)
 
 
@@ -111,7 +111,8 @@ class _TruncationGuard(BaseCallbackHandler):
             return
         config = self._config
         settings = ", ".join(
-            f"{prefix}_MODEL_MAX_TOKENS" for prefix in config.settings_chain
+            "MODEL_MAX_TOKENS" if prefix == "MODEL" else f"{prefix}_MODEL_MAX_TOKENS"
+            for prefix in config.settings_chain
         )
         raise ModelOutputTruncatedError(
             f"Graph model role '{config.role}' ({config.model_id}) stopped at its "

@@ -68,7 +68,7 @@ def protected_model(monkeypatch, model_env):
 
     monkeypatch.setattr(httpx.Client, "send", send)
     monkeypatch.setattr(httpx.AsyncClient, "send", send_async)
-    monkeypatch.setenv("GRAPH_MODEL_MAX_RETRIES", "0")
+    monkeypatch.setenv("MODEL_MAX_RETRIES", "0")
     return build_chat_model("opinion"), sends
 
 
@@ -124,12 +124,7 @@ async def check():
 asyncio.run(check())
 print(json.dumps({'blocked': blocked, 'sends': len(sends)}))
 """
-    env = {
-        **os.environ,
-        **FACTORY_ENV,
-        "GRAPH_MODEL_MAX_RETRIES": "0",
-        LIVE_EVALS_ENV: "1",
-    }
+    env = {**os.environ, **FACTORY_ENV, "MODEL_MAX_RETRIES": "0", LIVE_EVALS_ENV: "1"}
     result = subprocess.run(
         [sys.executable, "-c", code],
         cwd=ROOT,
@@ -235,7 +230,7 @@ def test_audit_forces_automated_mode_and_sanitizes_its_pytest_environment(
     env = options["env"]
     assert (
         env[AUTOMATED_TESTS_ENV] == "1"
-        and env["DATABASE_URL_TEST"] == "postgresql://owned-db/agent_smith_test"
+        and env["DATABASE_URL"] == "postgresql://owned-db/agent_smith_test"
     )
     assert (
         not {LIVE_EVALS_ENV, "OPENAI_API_KEY", "PERSONA_MODEL_SERVER_API_KEY"}
@@ -271,7 +266,7 @@ def test_audit_cli_consumes_optional_lint_flag_before_forwarding_pytest_options(
 
 @pytest.mark.parametrize("opt_in", [False, True])
 def test_live_evaluation_collection_is_denied_before_database_collection(opt_in):
-    env = {**os.environ, "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1", "DATABASE_URL_TEST": ""}
+    env = {**os.environ, "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1", "DATABASE_URL": ""}
     env.pop(LIVE_EVALS_ENV, None)
     if opt_in:
         env[LIVE_EVALS_ENV] = "1"
@@ -285,7 +280,7 @@ def test_live_evaluation_collection_is_denied_before_database_collection(opt_in)
     )
     assert result.returncode == 4
     assert "Live evaluations require ./evals.sh" in result.stderr
-    assert "DATABASE_URL_TEST is required" not in result.stderr
+    assert "DATABASE_URL is required" not in result.stderr
 
 
 @pytest.mark.parametrize(
@@ -314,7 +309,7 @@ def test_environment_sanitization_preserves_database_and_local_embedding_setting
         "AWS_SESSION_TOKEN": "fake",
         "AWS_PROFILE": "fake",
         "LANGSMITH_TRACING": "true",
-        "DATABASE_URL_TEST": "owned-db",
+        "DATABASE_URL": "owned-db",
         "MEMORY_EMBEDDING_DEVICE": "cpu",
     }
     sanitize_automated_environment(env)
@@ -329,10 +324,7 @@ def test_environment_sanitization_preserves_database_and_local_embedding_setting
         & env.keys()
     )
     assert env["LANGSMITH_TRACING"] == "false"
-    assert (
-        env["DATABASE_URL_TEST"] == "owned-db"
-        and env["MEMORY_EMBEDDING_DEVICE"] == "cpu"
-    )
+    assert env["DATABASE_URL"] == "owned-db" and env["MEMORY_EMBEDDING_DEVICE"] == "cpu"
 
 
 def test_dotenv_reload_removes_actual_inherited_credentials_and_rejects_file_credentials(
@@ -347,7 +339,7 @@ def test_dotenv_reload_removes_actual_inherited_credentials_and_rejects_file_cre
             "APP_ENV": "test",
             "OPENAI_API_KEY": "fake-inherited",
             "LANGSMITH_TRACING": "true",
-            "DATABASE_URL_TEST": "owned-db",
+            "DATABASE_URL": "owned-db",
         },
     )
     (tmp_path / ".env.test").write_text(
@@ -366,7 +358,7 @@ def test_dotenv_reload_removes_actual_inherited_credentials_and_rejects_file_cre
     assert (
         os.environ["LANGCHAIN_TRACING_V2"] == os.environ["LANGSMITH_TRACING"] == "false"
     )
-    assert os.environ["DATABASE_URL_TEST"] == "owned-db"
+    assert os.environ["DATABASE_URL"] == "owned-db"
 
 
 def test_ordinary_application_environment_is_unchanged():

@@ -213,7 +213,7 @@ class PersonaRun(processing.ProcessingRun):
             "items": [],
             "metadata_updates": [],
             "reason": "",
-            "model": resolve_model_id("persona", "curator"),
+            "model": resolve_model_id("persona"),
             "prompt_version": 1,
             "expected_revisions": {
                 profile["id"]: profile["revision"] for profile in profiles

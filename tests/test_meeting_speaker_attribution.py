@@ -94,7 +94,7 @@ async def test_scripted_small_agent_assigns_shared_channel_statements_and_leaves
     people = meeting_participants(
         {"id": str(uuid4()), "statement_attributions": result["assignments"]}, segments
     )
-    assert roles == [("meeting_speaker", "curator")]
+    assert roles == ["meeting_speaker"]
     assert instance.tool_names == ["search_known_profiles", "stage_speakers"]
     assert [(person["display_name"], person["segment_ids"]) for person in people] == [
         ("Alex", ["segment-0"]),
@@ -539,9 +539,7 @@ async def test_scripted_identifier_reads_full_known_context_beyond_seed_director
         )
         digestion_db.release(meeting_id, "historical-lookup")
         result = json.loads(await dispatch("meeting_ingest", {"source": source.name}))
-        assert "participants" not in result and roles == [
-            ("meeting_speaker", "curator")
-        ]
+        assert "participants" not in result and roles == ["meeting_speaker"]
         reply = next(
             message for message in instance.seen[1] if isinstance(message, ToolMessage)
         )

@@ -49,7 +49,7 @@ def test_prepared_launch_satisfies_backend_requirements_under_mode_lock_before_e
     prepared_launch, mode
 ):
     root, calls = prepared_launch
-    env = {"DATABASE_URL_PRODUCTION": "postgresql://localhost/synthetic"}
+    env = {"DATABASE_URL": "postgresql://localhost/synthetic"}
     assert (
         manage.launch_prepared_application(
             launch_args(mode=mode),
@@ -63,12 +63,14 @@ def test_prepared_launch_satisfies_backend_requirements_under_mode_lock_before_e
         == 0
     )
     assert calls[:3] == [
-        ("lock", mode),
+        ("lock", "production"),
         ("dependencies", root, sys.executable),
         "clear",
     ]
     assert calls[3:] == (
-        ["migrate", "build", "serve"] if mode == "production" else ["npm", "serve"]
+        ["migrate", "build", "serve"]
+        if mode == "production"
+        else ["migrate", "npm", "serve"]
     )
 
 
@@ -85,7 +87,7 @@ def test_dependency_failure_never_migrates_builds_serves_or_publishes_record(
     with pytest.raises(StartupError, match="DEPENDENCIES"):
         manage.launch_prepared_application(
             launch_args(),
-            {"DATABASE_URL_PRODUCTION": "postgresql://localhost/synthetic"},
+            {"DATABASE_URL": "postgresql://localhost/synthetic"},
             {},
             sys.executable,
             12345,

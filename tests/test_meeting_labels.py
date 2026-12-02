@@ -267,7 +267,7 @@ async def test_label_suggestion_reads_complete_saved_summary_and_never_persists(
         "labels": ["security", "roadmapping", "vendor-evaluation"],
         "reason": "",
     }
-    assert roles == [("meeting_memory", "curator")]
+    assert roles == ["meeting_memory"]
     assert instance.tool_names == ["stage_labels"]
     assert len(instance.seen) == 1
     quoted = next(

@@ -17,7 +17,7 @@ def create_database(url: str) -> bool:
     )
 
     repo_root = Path(__file__).resolve().parent.parent.parent
-    app_env = os.environ.get("APP_ENV", "development")
+    app_env = os.environ.get("APP_ENV", "production")
     if app_env == "production":
         raise ValueError(
             "Production database creation is disabled; provision it separately"

@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def load_credentials() -> None:
     # Copy only meeting configuration/credentials, never the production DB target.
-    settings = read_env_file(ROOT / ".env.production")
+    settings = read_env_file(ROOT / ".env")
     raw = os.environ.get(
         "MEETING_SOURCES_JSON", settings.get("MEETING_SOURCES_JSON", "{}")
     )
@@ -237,7 +237,7 @@ def run_isolated(source: str, command: str, stage: str) -> dict:
     ):
         os.environ.update(
             APP_ENV="test",
-            DATABASE_URL_TEST=url,
+            DATABASE_URL=url,
             MEMORY_BACKEND="lancedb",
             MEMORY_STORE_PATH=store,
         )

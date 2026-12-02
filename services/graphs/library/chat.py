@@ -9,11 +9,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
 
 from scripts.shared.agents import AGENT_TARGETS
-from services.chat.participants import (
-    CHAT_MODEL_ROLE,
-    chat_participants,
-    find_participant,
-)
+from services.chat.participants import chat_participants, find_participant
 from services.chat.service import get_room, post_graph_message
 from services.graphs.messages import extract_text
 from services.graphs.model_factory import build_chat_model
@@ -154,7 +150,7 @@ async def _read(state: State) -> dict[str, Any]:
 
 async def _reply(state: State) -> dict[str, Any]:
     others = [p.name for p in chat_participants() if p.name != state["participant"]]
-    model = build_chat_model(state["model_role"], fallback_role=CHAT_MODEL_ROLE)
+    model = build_chat_model(state["model_role"])
     response = await model.ainvoke(
         [
             SystemMessage(content=_system_prompt(state["participant"], others)),

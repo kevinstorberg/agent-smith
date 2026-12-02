@@ -185,7 +185,7 @@ def test_frontend_processes_do_not_inherit_application_credentials():
             "PATH": "/bin",
             "DASHBOARD_PORT": "7655",
             "VITE_PUBLIC_LABEL": "dev",
-            "DATABASE_URL_PRODUCTION": "secret",
+            "DATABASE_URL": "secret",
             "ANTHROPIC_API_KEY": "secret",
         }
     )

@@ -286,6 +286,9 @@ def test_costs_native_sdk_clients_are_closed_after_refresh(monkeypatch):
             lambda name=name, original=original: (closed.append(name), original())[1],
         )
     fake_session = SimpleNamespace(
+        _session=SimpleNamespace(
+            get_component=lambda name: SimpleNamespace(providers=[])
+        ),
         get_credentials=lambda: Credentials("testing", "testing", "testing"),
         client=lambda service, **kwargs: clients[service],
     )
@@ -315,7 +318,7 @@ def test_costs_native_sdk_clients_are_closed_after_refresh(monkeypatch):
                 },
             },
         )
-        assert fetch_aws(NOW).total == "1.25"
+        assert fetch_aws(NOW, "synthetic-profile").total == "1.25"
         identity_stub.assert_no_pending_responses()
         cost_stub.assert_no_pending_responses()
     assert closed == ["sts", "ce"]

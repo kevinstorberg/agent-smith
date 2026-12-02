@@ -130,7 +130,7 @@ async def check(repeats: int) -> int:
     from services.graphs.model_config import load_model_config
     from services.meetings.action_item_analysis import analyze_action_items
 
-    config = load_model_config("meeting_action_items", "curator")
+    config = load_model_config("meeting_action_items")
     print(
         json.dumps(
             {

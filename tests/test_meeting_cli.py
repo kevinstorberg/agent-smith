@@ -21,30 +21,28 @@ def test_credentials_copy_only_configured_meeting_keys(tmp_path, monkeypatch):
             "api_key_env": "MEETING_TEST_KEY",
         }
     }
-    (tmp_path / ".env.production").write_text(
+    (tmp_path / ".env").write_text(
         f"MEETING_SOURCES_JSON={json.dumps(sources)}\n"
         "MEETING_TEST_KEY=private-fixture-key\n"
-        "DATABASE_URL_PRODUCTION=never-load-this-target\n"
+        "DATABASE_URL=never-load-this-target\n"
         "UNRELATED_API_KEY=never-load-this-key\n"
     )
     monkeypatch.setattr(meetings, "ROOT", tmp_path)
     for name in (
         "MEETING_SOURCES_JSON",
         "MEETING_TEST_KEY",
-        "DATABASE_URL_PRODUCTION",
+        "DATABASE_URL",
         "UNRELATED_API_KEY",
     ):
         monkeypatch.delenv(name, raising=False)
     meetings.load_credentials()
     assert json.loads(os.environ["MEETING_SOURCES_JSON"]) == sources
     assert os.environ["MEETING_TEST_KEY"] == "private-fixture-key"
-    assert "DATABASE_URL_PRODUCTION" not in os.environ
+    assert "DATABASE_URL" not in os.environ
     assert "UNRELATED_API_KEY" not in os.environ
 
 
-@pytest.mark.parametrize(
-    "raw", ["false", '{"work":{"api_key_env":"DATABASE_URL_PRODUCTION"}}']
-)
+@pytest.mark.parametrize("raw", ["false", '{"work":{"api_key_env":"DATABASE_URL"}}'])
 def test_credentials_reject_nonobjects_and_database_references(monkeypatch, raw):
     monkeypatch.setenv("MEETING_SOURCES_JSON", raw)
     with pytest.raises(ValueError):
@@ -72,7 +70,7 @@ import json, os, sys
 from scripts import meetings
 assert 'services.config' not in sys.modules
 os.environ['APP_ENV'] = 'production'
-os.environ['DATABASE_URL_TEST'] = 'postgresql://invalid/test'
+os.environ['DATABASE_URL'] = 'postgresql://invalid/test'
 async def verify(source, stage):
     from services.config import APP_ENV, DATABASE_URL
     from services.db import get_connection

@@ -18,28 +18,29 @@ from services.graphs.model_config import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-API_KEY = "bedrock-test-key-0123456789abcdef"
+API_KEY = "bedrock-test-key-0000000000000000"
 MANTLE_TEMPLATE = "https://bedrock-mantle.{region}.api.aws/v1"
 RUNTIME_TEMPLATE = "https://bedrock-runtime.{region}.amazonaws.com/openai/v1"
 RUNTIME_US_EAST_1 = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1"
 MANTLE_US_EAST_1 = "https://bedrock-mantle.us-east-1.api.aws/v1"
 
 BASE_ENV = {
-    "GRAPH_MODEL_PROVIDER": "bedrock",
-    "GRAPH_MODEL_REGION": "us-east-1",
-    "GRAPH_MODEL_TEMPERATURE": "1.0",
-    "GRAPH_MODEL_TOP_P": "0.95",
-    "GRAPH_MODEL_MAX_TOKENS": "8192",
-    "GRAPH_MODEL_MAX_RETRIES": "6",
-    "GRAPH_MODEL_REQUEST_TIMEOUT": "300",
-    "GRAPH_MODEL_STREAMING": "false",
+    "MODEL_PROVIDER": "bedrock",
+    "AWS_REGION": "us-east-1",
+    "MODEL_TEMPERATURE": "1.0",
+    "MODEL_TOP_P": "0.95",
+    "MODEL_MAX_TOKENS": "8192",
+    "MODEL_MAX_RETRIES": "6",
+    "MODEL_REQUEST_TIMEOUT": "300",
+    "MODEL_STREAMING": "false",
     "BIG_MODEL_ID": "us.moonshotai.kimi-k3",
     "BIG_MODEL_SERVER_URL": RUNTIME_TEMPLATE,
     "BIG_MODEL_MAX_TOKENS": "16384",
     "SMALL_MODEL_ID": "qwen.qwen3-coder-480b-a35b-instruct",
     "SMALL_MODEL_SERVER_URL": MANTLE_TEMPLATE,
     "OPINION_MODEL_PRESET": "BIG",
-    "OPINION_MODEL_SERVER_API_KEY": API_KEY,
+    "MODEL_AUTH_MODE": "api_key",
+    "MODEL_API_KEY": API_KEY,
 }
 
 
@@ -51,7 +52,7 @@ def env(**overrides: str | None) -> dict[str, str]:
 def test_role_reads_model_endpoint_and_limits_from_its_preset():
     config = load_model_config("opinion", env=env())
 
-    assert config.settings_chain == ("OPINION", "BIG", "GRAPH")
+    assert config.settings_chain == ("OPINION", "BIG", "MODEL")
     assert config.provider == "bedrock"
     assert config.model_id == "us.moonshotai.kimi-k3"
     assert config.server_url == RUNTIME_US_EAST_1
@@ -75,12 +76,12 @@ def test_preset_names_are_normalized():
     assert config.model_id == "us.moonshotai.kimi-k3"
 
 
-def test_grader_uses_its_own_preset_and_its_parents_credentials():
+def test_grader_uses_its_own_preset_and_shared_credentials():
     config = load_model_config(
-        "opinion_grader", "opinion", env=env(OPINION_GRADER_MODEL_PRESET="SMALL")
+        "opinion_grader", env=env(OPINION_GRADER_MODEL_PRESET="SMALL")
     )
 
-    assert config.settings_chain == ("OPINION_GRADER", "SMALL", "OPINION", "GRAPH")
+    assert config.settings_chain == ("OPINION_GRADER", "SMALL", "MODEL")
     assert config.model_id == "qwen.qwen3-coder-480b-a35b-instruct"
     assert config.server_url == MANTLE_US_EAST_1
     assert config.authentication.api_key == API_KEY
@@ -88,35 +89,34 @@ def test_grader_uses_its_own_preset_and_its_parents_credentials():
     assert config.max_tokens == 8192
 
 
-def test_parent_role_settings_reach_the_child_role():
+def test_parent_role_settings_do_not_reach_the_child_role():
     config = load_model_config(
         "opinion_grader",
-        "opinion",
         env=env(
             OPINION_GRADER_MODEL_PRESET="SMALL", OPINION_MODEL_REQUEST_TIMEOUT="30"
         ),
     )
 
-    assert config.request_timeout == 30.0
+    assert config.request_timeout == 300.0
 
 
 def test_role_without_its_own_preset_or_model_id_fails_instead_of_inheriting_one():
     with pytest.raises(ValueError) as failure:
-        load_model_config("opinion_grader", "opinion", env=env())
+        load_model_config("opinion_grader", env=env())
 
     message = str(failure.value)
     assert "has no MODEL_ID configured" in message
-    assert "OPINION_GRADER_MODEL_ID, OPINION_MODEL_ID, GRAPH_MODEL_ID" in message
+    assert "OPINION_GRADER_MODEL_ID, MODEL_ID" in message
     assert "OPINION_GRADER_MODEL_PRESET" in message
 
 
 def test_missing_setting_lists_every_variable_that_could_set_it():
     with pytest.raises(
         ValueError,
-        match="OPINION_MODEL_MAX_TOKENS, BIG_MODEL_MAX_TOKENS, GRAPH_MODEL_MAX_TOKENS",
+        match="OPINION_MODEL_MAX_TOKENS, BIG_MODEL_MAX_TOKENS, MODEL_MAX_TOKENS",
     ):
         load_model_config(
-            "opinion", env=env(GRAPH_MODEL_MAX_TOKENS=None, BIG_MODEL_MAX_TOKENS=None)
+            "opinion", env=env(MODEL_MAX_TOKENS=None, BIG_MODEL_MAX_TOKENS=None)
         )
 
 
@@ -129,9 +129,8 @@ def test_missing_setting_lists_every_variable_that_could_set_it():
             {"OPINION_MODEL_PRESET": "-"},
             "OPINION_MODEL_PRESET: '-' has no letters or digits",
         ),
-        ({"OPINION_MODEL_PRESET": "graph"}, "names a role settings level"),
+        ({"OPINION_MODEL_PRESET": "model"}, "names a role settings level"),
         ({"BIG_MODEL_PRESET": "SMALL"}, "presets cannot name other presets"),
-        ({"GRAPH_MODEL_PRESET": "BIG"}, "GRAPH_MODEL_PRESET is not supported"),
     ],
 )
 def test_invalid_presets_are_rejected(overrides, match):
@@ -139,21 +138,15 @@ def test_invalid_presets_are_rejected(overrides, match):
         load_model_config("opinion", env=env(**overrides))
 
 
-def test_grader_cannot_name_its_parent_role_as_a_preset():
-    with pytest.raises(ValueError, match="names a role settings level"):
-        load_model_config(
-            "opinion_grader", "opinion", env=env(OPINION_GRADER_MODEL_PRESET="opinion")
-        )
+def test_global_preset_is_used_without_parent_inheritance():
+    config = load_model_config("opinion_grader", env=env(MODEL_PRESET="SMALL"))
+    assert config.settings_chain == ("OPINION_GRADER", "SMALL", "MODEL")
+    assert config.model_id == "qwen.qwen3-coder-480b-a35b-instruct"
 
 
-@pytest.mark.parametrize(
-    ("role", "fallback_role"), [("graph", None), ("opinion", "Opinion")]
-)
-def test_roles_must_not_share_a_settings_prefix_with_their_parent_or_graph(
-    role, fallback_role
-):
-    with pytest.raises(ValueError, match="must not share a settings prefix"):
-        load_model_config(role, fallback_role, env=env())
+def test_role_cannot_be_named_model():
+    with pytest.raises(ValueError, match="cannot be named MODEL"):
+        load_model_config("model", env=env())
 
 
 @pytest.mark.parametrize(
@@ -168,16 +161,16 @@ def test_roles_must_not_share_a_settings_prefix_with_their_parent_or_graph(
             "BIG_MODEL_MAX_TOKENS must be a positive integer",
         ),
         (
-            {"GRAPH_MODEL_TOP_P": "1.5"},
-            "GRAPH_MODEL_TOP_P must be a number in \\(0, 1\\]",
+            {"MODEL_TOP_P": "1.5"},
+            "MODEL_TOP_P must be a number in \\(0, 1\\]",
         ),
         (
-            {"GRAPH_MODEL_TEMPERATURE": "-1"},
-            "GRAPH_MODEL_TEMPERATURE must be a number >= 0",
+            {"MODEL_TEMPERATURE": "-1"},
+            "MODEL_TEMPERATURE must be a number >= 0",
         ),
         (
-            {"GRAPH_MODEL_TEMPERATURE": "nan"},
-            "GRAPH_MODEL_TEMPERATURE must be a number >= 0",
+            {"MODEL_TEMPERATURE": "nan"},
+            "MODEL_TEMPERATURE must be a number >= 0",
         ),
         (
             {"OPINION_MODEL_MAX_RETRIES": "-1"},
@@ -188,8 +181,8 @@ def test_roles_must_not_share_a_settings_prefix_with_their_parent_or_graph(
             "OPINION_MODEL_REQUEST_TIMEOUT must be a positive number",
         ),
         (
-            {"GRAPH_MODEL_STREAMING": "yes"},
-            "GRAPH_MODEL_STREAMING must be true or false",
+            {"MODEL_STREAMING": "yes"},
+            "MODEL_STREAMING must be true or false",
         ),
         ({"OPINION_MODEL_PROVIDER": "aws_kimi"}, "supported providers: bedrock"),
         ({"OPINION_MODEL_ID": "moonshotai/Kimi-K2.6"}, "dot notation"),
@@ -205,13 +198,12 @@ def test_invalid_values_name_the_variable_that_supplied_them(overrides, match):
 )
 def test_streaming_flag_parses_true_or_false(raw, expected):
     assert (
-        load_model_config("opinion", env=env(GRAPH_MODEL_STREAMING=raw)).streaming
-        is expected
+        load_model_config("opinion", env=env(MODEL_STREAMING=raw)).streaming is expected
     )
 
 
-def test_region_placeholder_uses_the_roles_region():
-    config = load_model_config("opinion", env=env(OPINION_MODEL_REGION="us-west-2"))
+def test_region_placeholder_uses_the_shared_aws_region():
+    config = load_model_config("opinion", env=env(AWS_REGION="us-west-2"))
 
     assert (
         config.server_url == "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1"
@@ -229,7 +221,7 @@ def test_literal_url_is_accepted_when_it_agrees_with_the_region():
 def test_literal_url_for_another_region_is_rejected():
     with pytest.raises(
         ValueError,
-        match="targets region eu-central-1, but GRAPH_MODEL_REGION is 'us-east-1'",
+        match="targets region eu-central-1, but AWS_REGION is 'us-east-1'",
     ):
         load_model_config(
             "opinion",
@@ -242,15 +234,15 @@ def test_literal_url_for_another_region_is_rejected():
 def test_region_placeholder_without_a_region_is_rejected():
     with pytest.raises(
         ValueError,
-        match="uses \\{region\\}, but graph model role 'opinion' has no MODEL_REGION",
+        match="uses \\{region\\}, but graph model role 'opinion' has no AWS_REGION",
     ):
-        load_model_config("opinion", env=env(GRAPH_MODEL_REGION=None))
+        load_model_config("opinion", env=env(AWS_REGION=None))
 
 
 @pytest.mark.parametrize("region", ["us_east_1", "US-EAST-1", "useast1"])
 def test_malformed_region_is_rejected(region):
     with pytest.raises(ValueError, match="must be an AWS region such as us-east-1"):
-        load_model_config("opinion", env=env(OPINION_MODEL_REGION=region))
+        load_model_config("opinion", env=env(AWS_REGION=region))
 
 
 def test_unknown_url_placeholder_is_rejected():
@@ -285,17 +277,15 @@ def test_placeholder_api_keys_are_rejected_without_echoing_them(api_key):
     with pytest.raises(
         ValueError, match="must be a real Amazon Bedrock API key"
     ) as failure:
-        load_model_config("opinion", env=env(OPINION_MODEL_SERVER_API_KEY=api_key))
+        load_model_config("opinion", env=env(MODEL_API_KEY=api_key))
 
     if api_key:
         assert api_key not in str(failure.value)
 
 
 def test_missing_api_key_lists_every_variable_that_could_set_it():
-    with pytest.raises(
-        ValueError, match="OPINION_MODEL_SERVER_API_KEY, BIG_MODEL_SERVER_API_KEY"
-    ):
-        load_model_config("opinion", env=env(OPINION_MODEL_SERVER_API_KEY=None))
+    with pytest.raises(ValueError, match="MODEL_API_KEY must be a real"):
+        load_model_config("opinion", env=env(MODEL_API_KEY=None))
 
 
 def test_api_key_is_kept_out_of_the_config_repr():
@@ -313,7 +303,7 @@ def test_api_key_is_kept_out_of_the_config_repr():
         ),
         (
             "GRAPH_MODEL_API_KEY",
-            "GRAPH_MODEL_API_KEY is obsolete: it was renamed to MODEL_SERVER_API_KEY",
+            "Obsolete application-wide model settings",
         ),
     ],
 )
@@ -340,10 +330,8 @@ def test_extra_body_is_parsed_into_a_read_only_mapping():
 
 @pytest.mark.parametrize("raw", ["not json", "[1, 2]", '"flex"'])
 def test_extra_body_must_be_a_json_object(raw):
-    with pytest.raises(
-        ValueError, match="GRAPH_MODEL_EXTRA_BODY must be a JSON object"
-    ):
-        load_model_config("opinion", env=env(GRAPH_MODEL_EXTRA_BODY=raw))
+    with pytest.raises(ValueError, match="MODEL_EXTRA_BODY must be a JSON object"):
+        load_model_config("opinion", env=env(MODEL_EXTRA_BODY=raw))
 
 
 @pytest.mark.parametrize(
@@ -365,7 +353,7 @@ def test_extra_body_cannot_override_fields_the_runtime_sends(field, remedy):
 
 def test_model_id_resolves_without_credentials():
     assert (
-        resolve_model_id("opinion", env=env(OPINION_MODEL_SERVER_API_KEY=None))
+        resolve_model_id("opinion", env=env(MODEL_API_KEY=None))
         == "us.moonshotai.kimi-k3"
     )
 
@@ -375,7 +363,7 @@ def test_model_id_resolves_without_credentials():
     [
         ([], 45),
         (["PERSONA_MODEL_REQUEST_TIMEOUT"], 60),
-        (["PERSONA_MODEL_REQUEST_TIMEOUT", "SMALL_MODEL_REQUEST_TIMEOUT"], 90),
+        (["PERSONA_MODEL_REQUEST_TIMEOUT", "SMALL_MODEL_REQUEST_TIMEOUT"], 120),
         (
             [
                 "PERSONA_MODEL_REQUEST_TIMEOUT",
@@ -386,7 +374,7 @@ def test_model_id_resolves_without_credentials():
         ),
     ],
 )
-def test_request_timeout_resolves_role_preset_parent_and_global_without_credentials(
+def test_request_timeout_resolves_role_preset_and_global_without_credentials(
     omitted, expected
 ):
     settings = {
@@ -395,11 +383,11 @@ def test_request_timeout_resolves_role_preset_parent_and_global_without_credenti
         "PERSONA_MODEL_REQUEST_TIMEOUT": "45",
         "SMALL_MODEL_REQUEST_TIMEOUT": "60",
         "CURATOR_MODEL_REQUEST_TIMEOUT": "90",
-        "GRAPH_MODEL_REQUEST_TIMEOUT": "120",
+        "MODEL_REQUEST_TIMEOUT": "120",
     }
     for name in omitted:
         del settings[name]
-    assert resolve_request_timeout("persona", "curator", env=settings) == expected
+    assert resolve_request_timeout("persona", env=settings) == expected
 
 
 @pytest.mark.parametrize("timeout", ["0", "-1", "nan", "inf", "", "not-a-number"])
@@ -409,7 +397,7 @@ def test_request_timeout_resolver_rejects_invalid_policy(timeout):
         match="PERSONA_MODEL_REQUEST_TIMEOUT must be a positive number of seconds",
     ):
         resolve_request_timeout(
-            "persona", "curator", env={"PERSONA_MODEL_REQUEST_TIMEOUT": timeout}
+            "persona", env={"PERSONA_MODEL_REQUEST_TIMEOUT": timeout}
         )
 
 
@@ -420,14 +408,13 @@ def test_shipped_analysis_request_timeout_policy_is_shared_with_model_factory(
     role, expected
 ):
     settings = _shipped_env()
-    assert resolve_request_timeout(role, "curator", env=settings) == expected
-    assert load_model_config(role, "curator", env=settings).request_timeout == expected
+    assert resolve_request_timeout(role, env=settings) == expected
+    assert load_model_config(role, env=settings).request_timeout == expected
 
 
 def _shipped_env() -> dict[str, str]:
     values = read_env_file(REPO_ROOT / ".env.default")
-    for name in [name for name in values if name.endswith("_MODEL_SERVER_API_KEY")]:
-        values[name] = API_KEY
+    values.update(MODEL_AUTH_MODE="api_key", MODEL_API_KEY=API_KEY)
     return values
 
 
@@ -445,7 +432,7 @@ def _shipped_env() -> dict[str, str]:
 def test_shipped_config_runs_all_kimi_roles_on_kimi_k3_via_bedrock_runtime(
     role, fallback_role
 ):
-    config = load_model_config(role, fallback_role, env=_shipped_env())
+    config = load_model_config(role, env=_shipped_env())
 
     assert config.model_id == "us.moonshotai.kimi-k3"
     assert config.server_url == RUNTIME_US_EAST_1
@@ -466,8 +453,7 @@ def test_shipped_config_gives_each_chat_participant_its_own_model():
         ChatParticipant(name="Qwen", model_role="chat_qwen"),
     ]
     resolved = {
-        p.name: load_model_config(p.model_role, CHAT_MODEL_ROLE, env=shipped)
-        for p in participants
+        p.name: load_model_config(p.model_role, env=shipped) for p in participants
     }
     assert (resolved["Kimi"].model_id, resolved["Kimi"].server_url) == (
         "us.moonshotai.kimi-k3",
@@ -479,14 +465,14 @@ def test_shipped_config_gives_each_chat_participant_its_own_model():
     )
 
 
-def test_shipped_config_holds_only_placeholder_api_keys():
-    with pytest.raises(ValueError, match="must be a real Amazon Bedrock API key"):
+def test_shipped_config_requires_explicit_aws_profile():
+    with pytest.raises(ValueError, match="AWS_PROFILE"):
         load_model_config("opinion", env=read_env_file(REPO_ROOT / ".env.default"))
 
 
-def test_speaker_role_uses_its_small_preset_and_parent_credentials_without_large_fallback():
+def test_speaker_role_uses_its_small_preset_and_shared_credentials():
     shipped = _shipped_env()
-    config = load_model_config("meeting_speaker", "curator", env=shipped)
+    config = load_model_config("meeting_speaker", env=shipped)
     assert config.model_id == "openai.gpt-oss-20b-1:0"
     assert config.server_url == RUNTIME_US_EAST_1
     assert config.authentication.api_key == API_KEY
@@ -497,36 +483,36 @@ def test_speaker_role_uses_its_small_preset_and_parent_credentials_without_large
         and not config.streaming
     )
     assert dict(config.extra_body) == {"reasoning_effort": "low"}
-    assert (
-        resolve_model_id("persona", "curator", env=shipped) == "us.moonshotai.kimi-k3"
-    )
+    assert resolve_model_id("persona", env=shipped) == "us.moonshotai.kimi-k3"
 
 
 PROFILE_ENV = {
-    "GRAPH_MODEL_AUTH_MODE": "aws_profile",
-    "GRAPH_MODEL_AWS_PROFILE": "test-profile",
-    "GRAPH_MODEL_AWS_ACCOUNT_ID": "111122223333",
+    "MODEL_AUTH_MODE": "aws_profile",
+    "AWS_PROFILE": "test-profile",
+    "AWS_ACCOUNT_ID": "111122223333",
 }
 
 
 def test_profile_authentication_does_not_read_static_credentials():
-    settings = env(**PROFILE_ENV, OPINION_MODEL_SERVER_API_KEY="invalid-and-unused")
+    settings = env(**PROFILE_ENV, MODEL_API_KEY="invalid-and-unused")
+    with pytest.raises(ValueError, match="MODEL_API_KEY is unused"):
+        load_model_config("opinion", env=settings)
+    del settings["MODEL_API_KEY"]
     config = load_model_config("opinion", env=settings)
     assert config.authentication == BedrockProfileAuth("test-profile", "111122223333")
     assert config.region == "us-east-1"
-    del settings["OPINION_MODEL_SERVER_API_KEY"]
     assert load_model_config("opinion", env=settings) == config
 
 
 @pytest.mark.parametrize(
     ("overrides", "match"),
     [
-        ({"GRAPH_MODEL_AUTH_MODE": "ambient"}, "GRAPH_MODEL_AUTH_MODE"),
-        ({"GRAPH_MODEL_AWS_PROFILE": ""}, "GRAPH_MODEL_AWS_PROFILE"),
-        ({"GRAPH_MODEL_AWS_PROFILE": "  "}, "GRAPH_MODEL_AWS_PROFILE"),
-        ({"GRAPH_MODEL_AWS_ACCOUNT_ID": ""}, "GRAPH_MODEL_AWS_ACCOUNT_ID"),
-        ({"GRAPH_MODEL_AWS_ACCOUNT_ID": "18042528313"}, "GRAPH_MODEL_AWS_ACCOUNT_ID"),
-        ({"GRAPH_MODEL_AWS_ACCOUNT_ID": "١١١١٢٢٢٢٣٣٣٣"}, "GRAPH_MODEL_AWS_ACCOUNT_ID"),
+        ({"MODEL_AUTH_MODE": "ambient"}, "MODEL_AUTH_MODE"),
+        ({"AWS_PROFILE": ""}, "AWS_PROFILE"),
+        ({"AWS_PROFILE": "  "}, "AWS_PROFILE"),
+        ({"AWS_ACCOUNT_ID": ""}, "AWS_ACCOUNT_ID"),
+        ({"AWS_ACCOUNT_ID": "18042528313"}, "AWS_ACCOUNT_ID"),
+        ({"AWS_ACCOUNT_ID": "١١١١٢٢٢٢٣٣٣٣"}, "AWS_ACCOUNT_ID"),
         ({"OPINION_MODEL_AUTH_MODE": "api_key"}, "application-wide"),
         ({"BIG_MODEL_AWS_PROFILE": "another"}, "application-wide"),
         ({"UNUSED_MODEL_AWS_ACCOUNT_ID": "444455556666"}, "application-wide"),
@@ -534,7 +520,9 @@ def test_profile_authentication_does_not_read_static_credentials():
 )
 def test_invalid_application_authentication_is_rejected(overrides, match):
     with pytest.raises(ValueError, match=match):
-        load_model_config("opinion", env=env(**{**PROFILE_ENV, **overrides}))
+        load_model_config(
+            "opinion", env=env(**{**PROFILE_ENV, "MODEL_API_KEY": None, **overrides})
+        )
 
 
 @pytest.mark.parametrize(
@@ -553,7 +541,10 @@ def test_invalid_application_authentication_is_rejected(overrides, match):
 )
 def test_profile_authentication_rejects_unsupported_endpoint_families(url):
     with pytest.raises(ValueError, match="requires a Bedrock"):
-        load_model_config("opinion", env=env(**PROFILE_ENV, BIG_MODEL_SERVER_URL=url))
+        load_model_config(
+            "opinion",
+            env=env(**PROFILE_ENV, MODEL_API_KEY=None, BIG_MODEL_SERVER_URL=url),
+        )
 
 
 @pytest.mark.parametrize(
@@ -576,9 +567,10 @@ def test_all_shipped_roles_share_profile_authentication_and_preserve_models(
     role, parent
 ):
     settings = _shipped_env()
-    before = load_model_config(role, parent, env=settings)
+    before = load_model_config(role, env=settings)
     settings.update(PROFILE_ENV)
-    after = load_model_config(role, parent, env=settings)
+    del settings["MODEL_API_KEY"]
+    after = load_model_config(role, env=settings)
     assert after.authentication == BedrockProfileAuth("test-profile", "111122223333")
     assert (after.model_id, after.server_url, after.max_tokens, after.streaming) == (
         before.model_id,
@@ -599,7 +591,7 @@ def test_all_shipped_roles_share_profile_authentication_and_preserve_models(
 )
 def test_profile_auth_accepts_exact_documented_chat_completion_paths(url):
     config = load_model_config(
-        "opinion", env=env(**PROFILE_ENV, BIG_MODEL_SERVER_URL=url)
+        "opinion", env=env(**PROFILE_ENV, MODEL_API_KEY=None, BIG_MODEL_SERVER_URL=url)
     )
     assert config.server_url == url
     assert config.region == "us-east-1"
