@@ -1192,7 +1192,8 @@ AWS_REGION=us-east-1
 MEMORY_STORE_PATH=/absolute/path/to/existing/memory_store
 ```
 
-`DATABASE_URL` owns database targeting and credentials. `AWS_PROFILE`,
+`DATABASE_URL` owns database targeting and credentials. URL-encode special characters
+in its username/password (`@` becomes `%40`). `AWS_PROFILE`,
 `AWS_ACCOUNT_ID`, and `AWS_REGION` own AWS targeting and authentication for Bedrock
 and enabled AWS features. The explicit profile must already exist in your AWS
 configuration. It may use login/SSO, assume-role, a credential process, or credentials
