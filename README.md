@@ -1279,7 +1279,9 @@ running service or AWS account.
 
 Keep every real `.env` and AWS credential file private. Tests use temporary resources,
 strip inherited credentials, and block paid model requests even with live eval opt-in.
-Agent CLI subprocesses and live meeting-credential loading are also blocked. Audit
+Agent CLI subprocesses and live meeting-credential loading are also blocked. DeepEval
+pytest integration is opt-in; its dotenv autoloading and telemetry are disabled in tests.
+The explicit live evaluation launcher enables its integration separately. Audit
 processes use a temporary home, private config directories, and disposable cost caches.
 Public local-embedding weights can download anonymously on a cold cache; implicit
 Hub authentication and telemetry are disabled, and inference runs locally.

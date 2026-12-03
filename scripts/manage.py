@@ -580,6 +580,8 @@ def main() -> int:
                         python_executable(),
                         "-m",
                         "pytest",
+                        "-p",
+                        "deepeval",
                         "evals/test_suite.py",
                         "-v",
                         *extra,
