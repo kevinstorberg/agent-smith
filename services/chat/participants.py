@@ -3,12 +3,13 @@
 CHAT_MODEL_NAMES lists the participants. Each name is the stored message
 author, the @mention handle, and the persona name all at once. Each
 participant is the graph model role chat_<name>, so Kimi reads CHAT_KIMI_MODEL_* settings
-(usually just CHAT_KIMI_MODEL_PRESET), then its preset, then the shared
-CHAT_MODEL_* settings, then GRAPH_MODEL_*.
+(usually just CHAT_KIMI_MODEL_PRESET), then its selected preset, then MODEL_* defaults.
+Authentication and region always use the application settings.
 
 Pure env parsing — no HTTP, no database, no graph runtime imports — so the
 router, the chat graph, and the chat service can all consume the same registry.
 """
+
 from __future__ import annotations
 
 import os
@@ -49,7 +50,9 @@ def chat_participants(env: Mapping[str, str] | None = None) -> list[ChatParticip
         _validate_name(name)
         folded = name.casefold()
         if folded in seen:
-            raise ValueError(f"CHAT_MODEL_NAMES contains duplicate name (case-insensitive): {name!r}")
+            raise ValueError(
+                f"CHAT_MODEL_NAMES contains duplicate name (case-insensitive): {name!r}"
+            )
         seen.add(folded)
 
         prefix = env_prefix(f"{CHAT_MODEL_ROLE}_{name}")
@@ -63,7 +66,7 @@ def chat_participants(env: Mapping[str, str] | None = None) -> list[ChatParticip
         names_by_prefix[prefix] = name
 
         model_role = prefix.lower()
-        resolve_model_id(model_role, CHAT_MODEL_ROLE, env=env)
+        resolve_model_id(model_role, env=env)
         participants.append(ChatParticipant(name=name, model_role=model_role))
     return participants
 

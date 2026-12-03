@@ -48,7 +48,7 @@ def main() -> None:
         ensure_backend_dependencies(ROOT, str(python), upgrade=args.refresh)
         install_frontend(force=args.refresh)
     print(
-        "Native dependencies ready. Configure .env.development/.env.production, then run ./run.sh dev or ./run.sh."
+        "Native dependencies ready. Configure .env, then run ./run.sh dev or ./run.sh."
     )
 
 

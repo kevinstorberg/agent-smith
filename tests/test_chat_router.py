@@ -41,7 +41,9 @@ def _scheduled_participants(tasks: BackgroundTasks) -> list[str]:
 
 
 def test_user_rest_flow_never_accepts_an_author():
-    room = create(CreateRoomRequest(topic="REST flow", context="Use the real sessions."))
+    room = create(
+        CreateRoomRequest(topic="REST flow", context="Use the real sessions.")
+    )
     message, _ = _post(room["id"], "Start here")
 
     result = get_one(room["id"], after_message_id=0)
@@ -117,7 +119,14 @@ def test_each_distinct_mentioned_participant_is_scheduled_once(_participants_env
     assert _scheduled_participants(tasks) == ["Kimi", "Qwen"]
 
 
-@pytest.mark.parametrize("body", ["no mention here", "@KimiX is not registered", "mail@kimi.example is an email, not a mention"])
+@pytest.mark.parametrize(
+    "body",
+    [
+        "no mention here",
+        "@KimiX is not registered",
+        "mail@kimi.example is an email, not a mention",
+    ],
+)
 def test_non_mentions_schedule_nothing(_participants_env, body):
     room = create(CreateRoomRequest(topic="Quiet"))
 
@@ -129,6 +138,7 @@ def test_non_mentions_schedule_nothing(_participants_env, body):
 def test_misconfigured_registry_fails_the_post_before_storing_anything(monkeypatch):
     monkeypatch.delenv("CHAT_MODEL_IDS", raising=False)
     monkeypatch.setenv("CHAT_MODEL_NAMES", "Kimi,Bard")
+    monkeypatch.setenv("CHAT_BARD_MODEL_PRESET", "UNCONFIGURED")
     monkeypatch.setenv("CHAT_KIMI_MODEL_ID", "us.moonshotai.kimi-k3")
     room = create(CreateRoomRequest(topic="Broken registry"))
 
@@ -136,10 +146,9 @@ def test_misconfigured_registry_fails_the_post_before_storing_anything(monkeypat
         _post(room["id"], "@Kimi hello")
 
     assert failure.value.status_code == 422
-    assert "Graph model role 'chat_bard' has no MODEL_ID configured" in failure.value.detail
+    assert "has no model definition" in failure.value.detail
     assert get_one(room["id"], after_message_id=0)["messages"] == []
 
 
 def test_config_lists_participants_in_registry_order(_participants_env):
     assert config() == {"participants": ["Kimi", "Qwen"]}
-

@@ -537,7 +537,6 @@ async def run_analysis(
         async with attempt:
             agent = create_tool_agent(
                 model_role=model_role,
-                fallback_role="curator",
                 system_prompt=system_prompt
                 + (
                     f"\nResearch within {model_call_limit} model turns and {tool_call_limit} tool calls. "
@@ -557,7 +556,7 @@ async def run_analysis(
                     ),
                     _ModelDeadline(
                         deadline,
-                        resolve_request_timeout(model_role, "curator"),
+                        resolve_request_timeout(model_role),
                         validate_context,
                     ),
                     *(middleware or []),

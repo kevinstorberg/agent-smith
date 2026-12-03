@@ -223,7 +223,7 @@ def test_failed_database_authentication_keeps_existing_service_untouched(tmp_pat
     def denied_database():
         probe_database(
             sys.executable,
-            {"DATABASE_URL_PRODUCTION": "private"},
+            {"DATABASE_URL": "private"},
             run=lambda *args, **kwargs: SimpleNamespace(
                 returncode=1, stdout="", stderr="private credentials"
             ),
@@ -455,7 +455,7 @@ def test_production_migrates_once_under_lock_before_build_and_supervision(
         return 0
 
     monkeypatch.setattr(manage, "supervise", serve)
-    env = {"DATABASE_URL_PRODUCTION": "postgresql://localhost/synthetic"}
+    env = {"DATABASE_URL": "postgresql://localhost/synthetic"}
     assert (
         manage.launch_prepared_application(
             launch_args(), env, {}, sys.executable, 12345, "b" * 40, lease
@@ -519,7 +519,7 @@ def test_migration_failure_never_builds_or_starts_the_server(tmp_path, monkeypat
     with pytest.raises(StartupError, match="MIGRATING"):
         manage.launch_prepared_application(
             launch_args(),
-            {"DATABASE_URL_PRODUCTION": "postgresql://localhost/synthetic"},
+            {"DATABASE_URL": "postgresql://localhost/synthetic"},
             {},
             sys.executable,
             12345,
@@ -554,7 +554,7 @@ def test_failed_preparation_can_be_rerun_without_publishing_a_partial_process_re
     monkeypatch.setattr(
         manage, "supervise", lambda *args, **kwargs: calls.append("serve") or 0
     )
-    env = {"DATABASE_URL_PRODUCTION": "postgresql://localhost/synthetic"}
+    env = {"DATABASE_URL": "postgresql://localhost/synthetic"}
     with pytest.raises(StartupError):
         manage.launch_prepared_application(
             launch_args(), env, {}, sys.executable, 12345, "b" * 40, FakeLease()
@@ -570,7 +570,7 @@ def test_failed_preparation_can_be_rerun_without_publishing_a_partial_process_re
     assert calls[-3:] == ["migrate", "build", "serve"]
 
 
-def test_development_keeps_hmr_and_existing_application_migration_flow(
+def test_hot_reload_uses_same_database_upgrade_and_keeps_frontend_hmr(
     tmp_path, monkeypatch
 ):
     commands = []
@@ -580,7 +580,7 @@ def test_development_keeps_hmr_and_existing_application_migration_flow(
     monkeypatch.setattr(
         manage,
         "apply_database_upgrade",
-        lambda *args: pytest.fail("dev migrations belong to app startup"),
+        lambda *args: None,
     )
     monkeypatch.setattr(
         manage, "build_frontend", lambda *args, **kwargs: pytest.fail("dev uses HMR")
@@ -592,7 +592,7 @@ def test_development_keeps_hmr_and_existing_application_migration_flow(
     assert (
         manage.launch_prepared_application(
             launch_args(mode="dev"),
-            {},
+            {"DATABASE_URL": "postgresql://localhost/synthetic"},
             {},
             sys.executable,
             12345,
@@ -607,7 +607,7 @@ def test_development_keeps_hmr_and_existing_application_migration_flow(
 
 def test_other_active_mode_is_rejected_before_preparation(monkeypatch):
     monkeypatch.setattr(
-        manage, "running_instance", lambda mode: 123 if mode == "development" else None
+        manage, "recorded_instance", lambda mode: 123 if mode == "development" else None
     )
     monkeypatch.setattr(manage, "instance_lock", fake_lock)
     with pytest.raises(StartupError, match="development is active"):

@@ -191,7 +191,7 @@ def test_wrong_account_never_generates_a_bearer_token(sdk, initial):
     before = len(sdk.signed)
     sdk.account = "444455556666"
     with pytest.raises(
-        BedrockAuthenticationError, match="does not match GRAPH_MODEL_AWS_ACCOUNT_ID"
+        BedrockAuthenticationError, match="does not match AWS_ACCOUNT_ID"
     ):
         provider()
     assert len(sdk.signed) == before
@@ -205,17 +205,17 @@ def test_wrong_account_never_generates_a_bearer_token(sdk, initial):
         (
             "session_error",
             RuntimeError("do-not-log-secret"),
-            "resolve GRAPH_MODEL_AWS_PROFILE",
+            "resolve AWS_PROFILE",
         ),
         (
             "freeze_error",
             RuntimeError("do-not-log-secret"),
-            "resolve GRAPH_MODEL_AWS_PROFILE",
+            "resolve AWS_PROFILE",
         ),
         (
             "sts_error",
             RuntimeError("do-not-log-secret"),
-            "verify GRAPH_MODEL_AWS_PROFILE",
+            "verify AWS_PROFILE",
         ),
         ("token_error", RuntimeError("do-not-log-secret"), "generate the AWS profile"),
     ],
@@ -445,6 +445,7 @@ def test_real_botocore_ignores_custom_identity_endpoint(monkeypatch, tmp_path):
 
 def test_real_empty_profile_cannot_use_ambient_credentials(monkeypatch, tmp_path):
     from botocore.session import Session
+    from services.aws_settings import PROFILE_CREDENTIAL_PROVIDERS
 
     config = tmp_path / "config"
     config.write_text("[profile test-profile]\nregion=us-east-1\n")
@@ -460,7 +461,7 @@ def test_real_empty_profile_cannot_use_ambient_credentials(monkeypatch, tmp_path
     session = Session(profile="test-profile")
     resolver = session.get_component("credential_provider")
     for provider in resolver.providers:
-        if provider.METHOD not in bedrock_auth._PROFILE_CREDENTIAL_PROVIDERS:
+        if provider.METHOD not in PROFILE_CREDENTIAL_PROVIDERS:
             monkeypatch.setattr(
                 provider,
                 "load",
@@ -477,14 +478,14 @@ def test_automated_environment_removes_model_profile_identifiers():
 
     settings = {
         "AGENT_SMITH_AUTOMATED_TESTS": "1",
-        "GRAPH_MODEL_AUTH_MODE": "aws_profile",
-        "GRAPH_MODEL_AWS_PROFILE": "test-profile",
-        "GRAPH_MODEL_AWS_ACCOUNT_ID": "111122223333",
+        "MODEL_AUTH_MODE": "aws_profile",
+        "AWS_PROFILE": "test-profile",
+        "AWS_ACCOUNT_ID": "111122223333",
     }
     sanitize_automated_environment(settings)
-    assert "GRAPH_MODEL_AUTH_MODE" not in settings
-    assert "GRAPH_MODEL_AWS_PROFILE" not in settings
-    assert "GRAPH_MODEL_AWS_ACCOUNT_ID" not in settings
+    assert "MODEL_AUTH_MODE" not in settings
+    assert "AWS_PROFILE" not in settings
+    assert "AWS_ACCOUNT_ID" not in settings
 
 
 def test_activated_environment_sanitizes_authentication_before_normal_test_fakes():
@@ -495,20 +496,20 @@ def test_activated_environment_sanitizes_authentication_before_normal_test_fakes
     inherited = {
         **FACTORY_ENV,
         "AGENT_SMITH_AUTOMATED_TESTS": "1",
-        "GRAPH_MODEL_AUTH_MODE": "aws_profile",
-        "GRAPH_MODEL_AWS_PROFILE": "test-profile",
-        "GRAPH_MODEL_AWS_ACCOUNT_ID": ACCOUNT,
+        "MODEL_AUTH_MODE": "aws_profile",
+        "AWS_PROFILE": "test-profile",
+        "AWS_ACCOUNT_ID": ACCOUNT,
     }
     sanitize_automated_environment(inherited)
     assert (
         not {
-            "GRAPH_MODEL_AUTH_MODE",
-            "GRAPH_MODEL_AWS_PROFILE",
-            "GRAPH_MODEL_AWS_ACCOUNT_ID",
+            "MODEL_AUTH_MODE",
+            "AWS_PROFILE",
+            "AWS_ACCOUNT_ID",
         }
         & inherited.keys()
     )
-    inherited["OPINION_MODEL_SERVER_API_KEY"] = API_KEY
+    inherited.update(MODEL_AUTH_MODE="api_key", MODEL_API_KEY=API_KEY)
     assert load_model_config(
         "opinion", env=inherited
     ).authentication == BedrockApiKeyAuth(API_KEY)

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from services.aws_settings import restrict_credential_providers
+
 from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
@@ -217,20 +219,29 @@ def prepare_aws(
     _require_aws_calls_allowed()
     if expected_account is not None and not valid_aws_account(expected_account):
         raise ProviderFailure(
-            "not_configured", "AWS_COSTS_ACCOUNT_ID must be a 12-digit account ID."
+            "not_configured", "AWS_ACCOUNT_ID must be a 12-digit account ID."
+        )
+    if not profile:
+        raise ProviderFailure(
+            "not_configured", "AWS_PROFILE must name an explicit credential profile"
         )
     with _aws_sdk() as (boto3, Config):
         session = boto3.Session(profile_name=profile)
+        config = Config(
+            connect_timeout=5,
+            read_timeout=10,
+            retries={"total_max_attempts": 1},
+            ignore_configured_endpoint_urls=True,
+        )
+        session._session.set_default_client_config(config)
+        restrict_credential_providers(session._session)
         credentials = session.get_credentials()
         if credentials is None:
             raise ProviderFailure(
                 "not_configured",
-                "Configure AWS read-only billing credentials or AWS_COSTS_PROFILE.",
+                "Configure AWS read-only billing credentials or AWS_PROFILE.",
             )
         frozen = credentials.get_frozen_credentials()
-        config = Config(
-            connect_timeout=5, read_timeout=10, retries={"total_max_attempts": 1}
-        )
         captured = AwsCredentialsSnapshot(
             session, config, frozen.access_key, frozen.secret_key, frozen.token
         )
@@ -254,7 +265,7 @@ def prepare_aws(
         if expected_account is not None and account != expected_account:
             raise ProviderFailure(
                 "account_mismatch",
-                f"Expected AWS account {expected_account}, but {profile or 'the default credential chain'} authenticates as {account}. Configure credentials for the application account or select an existing AWS_COSTS_PROFILE.",
+                f"Expected AWS account {expected_account}, but {profile} authenticates as {account}. Configure credentials for the application account or select an existing AWS_PROFILE.",
             )
         return AwsIdentity(account, captured, getattr(session, "profile_name", profile))
 

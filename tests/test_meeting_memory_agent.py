@@ -116,8 +116,8 @@ def model(monkeypatch):
         instance = ScriptedModel(replies=replies)
         roles = []
 
-        def factory(role, fallback_role=None):
-            roles.append((role, fallback_role))
+        def factory(role):
+            roles.append(role)
             return instance
 
         monkeypatch.setattr(agents, "build_chat_model", factory)
@@ -194,7 +194,7 @@ async def test_real_react_loop_reads_fresh_context_and_returns_only_staged_items
         "reason": "New release decision",
         "context_labels": ["product", "roadmapping"],
     }
-    assert roles == [("meeting_memory", "curator")]
+    assert roles == ["meeting_memory"]
     assert instance.tool_names == [
         "search_previous_memories",
         "get_memory",
@@ -260,7 +260,7 @@ async def test_summary_agent_reads_and_cites_only_supplied_summary_window(
     result = await analyze_memories(snapshot, sections, [])
 
     assert result["items"] == [item]
-    assert roles == [("meeting_memory", "curator")]
+    assert roles == ["meeting_memory"]
     assert instance.tool_names == [
         "search_previous_memories",
         "get_memory",
@@ -1019,7 +1019,7 @@ async def test_shipped_memory_timeout_allows_summary_staging_after_the_old_limit
     result = await analyze_memories(SNAPSHOT, SEGMENTS, [])
 
     assert result["items"] == [ITEM]
-    assert roles == [("meeting_memory", "curator")]
+    assert roles == ["meeting_memory"]
     assert len(instance.seen) == 2 and not instance.replies
     assert len(backend[0]) == 2 and backend[2] == []
     assert 149 < limits[0] <= 150

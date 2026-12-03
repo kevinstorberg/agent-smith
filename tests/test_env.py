@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 import pytest
 
-from scripts.shared.env import env_prefix, expand_env, load_dotenv
+from scripts.shared.env import env_prefix, expand_env, load_dotenv, read_env_file
 
 
 @pytest.mark.parametrize(
@@ -27,35 +26,32 @@ def test_env_prefix_rejects_names_without_letters_or_digits(name):
         env_prefix(name)
 
 
-def test_load_dotenv_reads_file(tmp_path: Path, monkeypatch: object):
-    monkeypatch.delenv("MY_TEST_VAR", raising=False)
-    (tmp_path / ".env.test").write_text("MY_TEST_VAR=hello\n")
+def test_read_env_file_preserves_values_without_exporting_them(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text("# comment\n\nQ='quoted'\nX=1\n")
+    assert read_env_file(path) == {"Q": "quoted", "X": "1"}
+
+
+def test_read_env_file_rejects_duplicates_without_echoing_secrets(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text("TOKEN=PRIVATE_FIRST\nTOKEN=PRIVATE_SECOND\n")
+    with pytest.raises(ValueError, match="Duplicate setting TOKEN") as error:
+        read_env_file(path)
+    assert "PRIVATE" not in str(error.value)
+
+
+def test_load_dotenv_does_not_read_device_credentials_during_tests(
+    tmp_path, monkeypatch
+):
+    monkeypatch.delenv("DEVICE_SECRET", raising=False)
+    (tmp_path / ".env").write_text("DEVICE_SECRET=PRIVATE\n")
+    (tmp_path / ".env.production").write_text("DEVICE_SECRET=PRIVATE_LEGACY\n")
     load_dotenv(tmp_path)
-    assert os.environ["MY_TEST_VAR"] == "hello"
+    assert "DEVICE_SECRET" not in os.environ
+    assert os.environ["APP_ENV"] == "test"
 
 
-def test_load_dotenv_skips_comments_and_blanks(tmp_path: Path, monkeypatch: object):
-    monkeypatch.delenv("X", raising=False)
-    (tmp_path / ".env.test").write_text("# comment\n\n  \nX=1\n")
-    load_dotenv(tmp_path)
-    assert os.environ["X"] == "1"
-
-
-def test_load_dotenv_does_not_override(tmp_path: Path, monkeypatch: object):
-    monkeypatch.setenv("EXISTING", "original")
-    (tmp_path / ".env.test").write_text("EXISTING=overwritten\n")
-    load_dotenv(tmp_path)
-    assert os.environ["EXISTING"] == "original"
-
-
-def test_load_dotenv_strips_quotes(tmp_path: Path, monkeypatch: object):
-    monkeypatch.delenv("Q", raising=False)
-    (tmp_path / ".env.test").write_text("Q='quoted'\n")
-    load_dotenv(tmp_path)
-    assert os.environ["Q"] == "quoted"
-
-
-def test_load_dotenv_missing_file(tmp_path: Path):
+def test_load_dotenv_missing_file(tmp_path):
     load_dotenv(tmp_path)
 
 
@@ -85,7 +81,10 @@ def test_expand_env_non_string():
 
 
 def test_expand_env_extra_supplies_tokens():
-    assert expand_env("${REPO_ROOT}/x", extra={"REPO_ROOT": "/host/repo"}) == "/host/repo/x"
+    assert (
+        expand_env("${REPO_ROOT}/x", extra={"REPO_ROOT": "/host/repo"})
+        == "/host/repo/x"
+    )
 
 
 def test_expand_env_extra_takes_precedence_over_environ(monkeypatch: object):
@@ -100,3 +99,25 @@ def test_expand_env_extra_recurses(monkeypatch: object):
         extra={"REPO_ROOT": "/host/repo"},
     )
     assert result == {"hooks": [{"command": "/host/repo/run --x ${MISSING}"}]}
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("'\"quoted-secret\"'", '"quoted-secret"'),
+        ("\"'quoted-secret'\"", "'quoted-secret'"),
+        ('literal-secret"', 'literal-secret"'),
+    ],
+)
+def test_env_parser_preserves_literal_credential_characters(tmp_path, raw, expected):
+    path = tmp_path / ".env"
+    path.write_text(f"TOKEN={raw}\n")
+    assert read_env_file(path)["TOKEN"] == expected
+
+
+def test_env_parser_rejects_unclosed_quotes_without_exposing_value(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text('TOKEN="PRIVATE_SECRET\n')
+    with pytest.raises(ValueError, match="Unclosed quoted value for TOKEN") as failure:
+        read_env_file(path)
+    assert "PRIVATE" not in str(failure.value)

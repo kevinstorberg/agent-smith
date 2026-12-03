@@ -190,7 +190,7 @@ def test_package_configuration_cannot_redirect_force_upgrade_or_receive_app_secr
         "PIP_FORCE_REINSTALL",
         "PYTHONPATH",
         "AWS_SECRET_ACCESS_KEY",
-        "DATABASE_URL_PRODUCTION",
+        "DATABASE_URL",
     ]:
         monkeypatch.setenv(key, "private-sentinel")
     monkeypatch.setenv("PIP_INDEX_URL", "https://example.invalid/simple")

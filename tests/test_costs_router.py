@@ -31,7 +31,9 @@ def test_costs_route_caches_repeated_polls_and_returns_safe_scope(
     client, monkeypatch, tmp_path
 ):
     monkeypatch.setenv("AWS_COSTS_ENABLED", "true")
-    monkeypatch.setenv("AWS_COSTS_ACCOUNT_ID", "123456789012")
+    monkeypatch.setenv("AWS_ACCOUNT_ID", "123456789012")
+    monkeypatch.setenv("AWS_PROFILE", "synthetic-profile")
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
     monkeypatch.setenv("COSTS_CACHE_PATH", str(tmp_path))
     calls = []
 

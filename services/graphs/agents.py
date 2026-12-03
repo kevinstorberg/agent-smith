@@ -35,7 +35,6 @@ def create_tool_agent(
     model_role: str,
     tools: list | None = None,
     middleware: list | None = None,
-    fallback_role: str | None = None,
 ):
     # Plain create_agent exposes only the supplied tools; deepagents also adds
     # filesystem and shell tools that these grounded workflows must not have.
@@ -47,7 +46,7 @@ def create_tool_agent(
         ) from exc
 
     return create_agent(
-        build_chat_model(model_role, fallback_role=fallback_role),
+        build_chat_model(model_role),
         tools=tools or [],
         system_prompt=system_prompt,
         middleware=[
@@ -80,9 +79,7 @@ def create_rubric_agent(
         system_prompt=system_prompt,
         middleware=[
             FullContextRubricMiddleware(
-                model=build_chat_model(
-                    f"{model_role}_grader", fallback_role=model_role
-                ),
+                model=build_chat_model(f"{model_role}_grader"),
                 system_prompt=grader_prompt,
                 max_iterations=max_iterations,
                 on_evaluation=on_evaluation,

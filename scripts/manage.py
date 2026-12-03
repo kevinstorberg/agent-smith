@@ -49,8 +49,8 @@ from scripts.shared.automated_tests import (
 
 CLIENT = ROOT / "services/client"
 MODES = {
-    "dev": "development",
-    "development": "development",
+    "dev": "production",
+    "development": "production",
     "prod": "production",
     "production": "production",
     "test": "test",
@@ -72,8 +72,8 @@ def selected_environment(mode: str) -> dict[str, str]:
         raise ValueError("Environment must be development, test, or production")
     app_env = MODES[mode]
     env = environment(ROOT, app_env)
-    url = env.get(f"DATABASE_URL_{app_env.upper()}", "")
-    validate_database_target(app_env, url, production_database_url(ROOT, env))
+    url = env.get("DATABASE_URL", "")
+    validate_database_target(env["APP_ENV"], url, production_database_url(ROOT, env))
     validate_certificate(url)
     validate_memory_target(ROOT, env)
     env["PATH"] = (
@@ -81,6 +81,10 @@ def selected_environment(mode: str) -> dict[str, str]:
     )
     env.pop("UVICORN_RELOAD", None)
     env.pop("WEB_CONCURRENCY", None)
+    if env["APP_ENV"] != "test":
+        from scripts.shared.settings import configuration_report
+
+        configuration_report(env)
     return env
 
 
@@ -173,7 +177,11 @@ def build_frontend(env: dict[str, str], force: bool = False) -> None:
 
 
 def running_instance(mode: str) -> int | None:
-    record = ROOT / ".runtime" / f"{MODES[mode]}.json"
+    return recorded_instance(MODES[mode])
+
+
+def recorded_instance(app_env: str) -> int | None:
+    record = ROOT / ".runtime" / f"{app_env}.json"
     if not record.exists():
         return None
     data = json.loads(record.read_text())
@@ -234,7 +242,7 @@ def replace_running_instance(mode: str) -> None:
 def validate_startup_instances(mode: str) -> None:
     active_mode = MODES[mode]
     for candidate in ("production", "development"):
-        pid = running_instance(candidate)
+        pid = recorded_instance(candidate)
         try:
             with instance_lock(ROOT, candidate):
                 locked = False
@@ -390,7 +398,7 @@ def launch_prepared_application(
         if MODES[args.mode] == "production":
             stage("MIGRATING", port)
             try:
-                name = database_identity(env["DATABASE_URL_PRODUCTION"])[2]
+                name = database_identity(env["DATABASE_URL"])[2]
                 apply_database_upgrade(env, name)
             except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError):
                 raise StartupError(
@@ -416,7 +424,7 @@ def launch_prepared_application(
             )
         ]
         try:
-            if MODES[args.mode] == "development":
+            if args.mode in {"dev", "development"}:
                 npm = install_frontend()
                 commands[0][0].extend(
                     ["--reload", "--reload-dir", "services", "--reload-dir", "scripts"]
@@ -448,12 +456,37 @@ def audit(args: argparse.Namespace, extra: list[str]) -> None:
         env = environment(
             ROOT, "test", inherited={**os.environ, AUTOMATED_TESTS_ENV: "1"}
         )
-        env["DATABASE_URL_TEST"] = url
+        env["DATABASE_URL"] = url
         # Both SQL and local vector memory are discarded with the owned temporary cluster.
         import tempfile
 
-        with tempfile.TemporaryDirectory(prefix="agent-smith-test-memory-") as store:
-            env["MEMORY_STORE_PATH"] = store
+        with tempfile.TemporaryDirectory(
+            prefix="agent-smith-test-resources-"
+        ) as directory:
+            resources = Path(directory)
+            original_home = Path(env.get("HOME", str(Path.home())))
+            hub_cache = env.get(
+                "HF_HUB_CACHE",
+                str(
+                    Path(env.get("HF_HOME", str(original_home / ".cache/huggingface")))
+                    / "hub"
+                ),
+            )
+            for name, path in {
+                "HOME": resources / "home",
+                "XDG_CONFIG_HOME": resources / "config",
+                "XDG_DATA_HOME": resources / "data",
+                "XDG_STATE_HOME": resources / "state",
+                "XDG_CACHE_HOME": resources / "cache",
+                "HF_HOME": resources / "huggingface",
+                "COSTS_CACHE_PATH": resources / "costs",
+                "MEMORY_STORE_PATH": resources / "memory",
+            }.items():
+                path.mkdir()
+                env[name] = str(path)
+            env["HF_HUB_CACHE"] = hub_cache
+            env["HF_TOKEN_PATH"] = str(resources / "huggingface/token")
+            env["AWS_EC2_METADATA_DISABLED"] = "true"
             env["MEMORY_BACKEND"] = "lancedb"
             checked([python, "-m", "pytest", "tests/", "-v", *extra], env=env)
     if not args.backend_only:
@@ -483,6 +516,10 @@ def main() -> int:
         description="Native Agent Smith lifecycle commands"
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser(
+        "config",
+        help="Validate settings and print a redacted report without connecting",
+    )
     run = commands.add_parser("run")
     run.add_argument(
         "mode",
@@ -509,9 +546,7 @@ def main() -> int:
         sub.add_argument(
             "--env" if command != "upgrade" else "mode",
             choices=list(MODES),
-            default=os.environ.get(
-                "APP_ENV", "production" if command == "evals" else "development"
-            ),
+            default=os.environ.get("APP_ENV", "production"),
         )
         if command == "upgrade":
             sub.add_argument("--confirm-database")
@@ -519,6 +554,15 @@ def main() -> int:
     if extra and args.command not in {"audit", "evals", "sync"}:
         parser.error(f"Unrecognized arguments: {' '.join(extra)}")
     try:
+        if args.command == "config":
+            from scripts.shared.settings import configuration_report
+
+            print(
+                json.dumps(
+                    configuration_report(environment(ROOT, "production")), indent=2
+                )
+            )
+            return 0
         if args.command == "run":
             return run_application(args)
         if args.command == "audit":
@@ -536,6 +580,8 @@ def main() -> int:
                         python_executable(),
                         "-m",
                         "pytest",
+                        "-p",
+                        "deepeval",
                         "evals/test_suite.py",
                         "-v",
                         *extra,

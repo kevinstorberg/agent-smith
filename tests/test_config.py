@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import importlib
 
-import pytest
 
 from services.config import ALL_AGENTS, DASHBOARD_PORT, MCP_BASE
 import services.config
@@ -33,9 +32,7 @@ def test_mcp_base_format():
     assert DASHBOARD_PORT in MCP_BASE
 
 
-def test_crashes_if_not_test_env(monkeypatch):
-    monkeypatch.setenv("APP_ENV", "development")
-    with pytest.raises(SystemExit, match="Tests can only run in APP_ENV=test"):
-        importlib.reload(services.config)
-    monkeypatch.setenv("APP_ENV", "test")
+def test_tests_cannot_escape_into_the_production_environment(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
     importlib.reload(services.config)
+    assert services.config.APP_ENV == "test"
