@@ -99,3 +99,25 @@ def test_expand_env_extra_recurses(monkeypatch: object):
         extra={"REPO_ROOT": "/host/repo"},
     )
     assert result == {"hooks": [{"command": "/host/repo/run --x ${MISSING}"}]}
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("'\"quoted-secret\"'", '"quoted-secret"'),
+        ("\"'quoted-secret'\"", "'quoted-secret'"),
+        ('literal-secret"', 'literal-secret"'),
+    ],
+)
+def test_env_parser_preserves_literal_credential_characters(tmp_path, raw, expected):
+    path = tmp_path / ".env"
+    path.write_text(f"TOKEN={raw}\n")
+    assert read_env_file(path)["TOKEN"] == expected
+
+
+def test_env_parser_rejects_unclosed_quotes_without_exposing_value(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text('TOKEN="PRIVATE_SECRET\n')
+    with pytest.raises(ValueError, match="Unclosed quoted value for TOKEN") as failure:
+        read_env_file(path)
+    assert "PRIVATE" not in str(failure.value)

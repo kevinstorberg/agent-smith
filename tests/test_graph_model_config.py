@@ -35,7 +35,6 @@ BASE_ENV = {
     "MODEL_STREAMING": "false",
     "BIG_MODEL_ID": "us.moonshotai.kimi-k3",
     "BIG_MODEL_SERVER_URL": RUNTIME_TEMPLATE,
-    "BIG_MODEL_MAX_TOKENS": "16384",
     "SMALL_MODEL_ID": "qwen.qwen3-coder-480b-a35b-instruct",
     "SMALL_MODEL_SERVER_URL": MANTLE_TEMPLATE,
     "OPINION_MODEL_PRESET": "BIG",
@@ -49,7 +48,7 @@ def env(**overrides: str | None) -> dict[str, str]:
     return {name: value for name, value in merged.items() if value is not None}
 
 
-def test_role_reads_model_endpoint_and_limits_from_its_preset():
+def test_role_reads_model_endpoint_from_preset_and_shared_limits():
     config = load_model_config("opinion", env=env())
 
     assert config.settings_chain == ("OPINION", "BIG", "MODEL")
@@ -57,14 +56,14 @@ def test_role_reads_model_endpoint_and_limits_from_its_preset():
     assert config.model_id == "us.moonshotai.kimi-k3"
     assert config.server_url == RUNTIME_US_EAST_1
     assert config.authentication.api_key == API_KEY
-    assert config.max_tokens == 16384
+    assert config.max_tokens == 8192
     assert (config.temperature, config.top_p) == (1.0, 0.95)
     assert (config.max_retries, config.request_timeout) == (6, 300.0)
     assert config.streaming is False
     assert config.extra_body is None
 
 
-def test_role_settings_beat_its_preset():
+def test_explicit_role_settings_override_global_limits():
     config = load_model_config("opinion", env=env(OPINION_MODEL_MAX_TOKENS="32768"))
 
     assert config.max_tokens == 32768
@@ -85,7 +84,6 @@ def test_grader_uses_its_own_preset_and_shared_credentials():
     assert config.model_id == "qwen.qwen3-coder-480b-a35b-instruct"
     assert config.server_url == MANTLE_US_EAST_1
     assert config.authentication.api_key == API_KEY
-    # The parent's preset is not in the grader's chain, so BIG's 16384 cannot leak.
     assert config.max_tokens == 8192
 
 
@@ -106,28 +104,29 @@ def test_role_without_its_own_preset_or_model_id_fails_instead_of_inheriting_one
 
     message = str(failure.value)
     assert "has no MODEL_ID configured" in message
-    assert "OPINION_GRADER_MODEL_ID, MODEL_ID" in message
+    assert "OPINION_GRADER_MODEL_ID" in message
     assert "OPINION_GRADER_MODEL_PRESET" in message
 
 
 def test_missing_setting_lists_every_variable_that_could_set_it():
     with pytest.raises(
         ValueError,
-        match="OPINION_MODEL_MAX_TOKENS, BIG_MODEL_MAX_TOKENS, MODEL_MAX_TOKENS",
+        match="OPINION_MODEL_MAX_TOKENS, MODEL_MAX_TOKENS",
     ):
-        load_model_config(
-            "opinion", env=env(MODEL_MAX_TOKENS=None, BIG_MODEL_MAX_TOKENS=None)
-        )
+        load_model_config("opinion", env=env(MODEL_MAX_TOKENS=None))
 
 
 @pytest.mark.parametrize(
     ("overrides", "match"),
     [
-        ({"OPINION_MODEL_PRESET": "TYPO"}, "no TYPO_MODEL_\\* settings are defined"),
+        (
+            {"OPINION_MODEL_PRESET": "TYPO"},
+            "OPINION_MODEL_PRESET has no model definition",
+        ),
         ({"OPINION_MODEL_PRESET": "  "}, "OPINION_MODEL_PRESET is empty"),
         (
             {"OPINION_MODEL_PRESET": "-"},
-            "OPINION_MODEL_PRESET: '-' has no letters or digits",
+            "OPINION_MODEL_PRESET must contain letters or digits",
         ),
         ({"OPINION_MODEL_PRESET": "model"}, "names a role settings level"),
         ({"BIG_MODEL_PRESET": "SMALL"}, "presets cannot name other presets"),
@@ -153,12 +152,12 @@ def test_role_cannot_be_named_model():
     ("overrides", "match"),
     [
         (
-            {"BIG_MODEL_MAX_TOKENS": "0"},
-            "BIG_MODEL_MAX_TOKENS must be a positive integer",
+            {"OPINION_MODEL_MAX_TOKENS": "0"},
+            "OPINION_MODEL_MAX_TOKENS must be a positive integer",
         ),
         (
-            {"BIG_MODEL_MAX_TOKENS": "8192.5"},
-            "BIG_MODEL_MAX_TOKENS must be a positive integer",
+            {"OPINION_MODEL_MAX_TOKENS": "8192.5"},
+            "OPINION_MODEL_MAX_TOKENS must be a positive integer",
         ),
         (
             {"MODEL_TOP_P": "1.5"},
@@ -316,7 +315,7 @@ def test_extra_body_is_parsed_into_a_read_only_mapping():
     config = load_model_config(
         "opinion",
         env=env(
-            BIG_MODEL_EXTRA_BODY='{"service_tier": "flex", "reasoning_effort": "high"}'
+            OPINION_MODEL_EXTRA_BODY='{"service_tier": "flex", "reasoning_effort": "high"}'
         ),
     )
 
@@ -359,29 +358,13 @@ def test_model_id_resolves_without_credentials():
 
 
 @pytest.mark.parametrize(
-    "omitted,expected",
-    [
-        ([], 45),
-        (["PERSONA_MODEL_REQUEST_TIMEOUT"], 60),
-        (["PERSONA_MODEL_REQUEST_TIMEOUT", "SMALL_MODEL_REQUEST_TIMEOUT"], 120),
-        (
-            [
-                "PERSONA_MODEL_REQUEST_TIMEOUT",
-                "SMALL_MODEL_REQUEST_TIMEOUT",
-                "CURATOR_MODEL_REQUEST_TIMEOUT",
-            ],
-            120,
-        ),
-    ],
+    "omitted,expected", [([], 45), (["PERSONA_MODEL_REQUEST_TIMEOUT"], 120)]
 )
-def test_request_timeout_resolves_role_preset_and_global_without_credentials(
-    omitted, expected
-):
+def test_request_timeout_resolves_role_or_global_without_credentials(omitted, expected):
     settings = {
         "PERSONA_MODEL_PRESET": "SMALL",
         "SMALL_MODEL_ID": "synthetic-model",
         "PERSONA_MODEL_REQUEST_TIMEOUT": "45",
-        "SMALL_MODEL_REQUEST_TIMEOUT": "60",
         "CURATOR_MODEL_REQUEST_TIMEOUT": "90",
         "MODEL_REQUEST_TIMEOUT": "120",
     }
@@ -463,6 +446,12 @@ def test_shipped_config_gives_each_chat_participant_its_own_model():
         "qwen.qwen3-coder-480b-a35b-instruct",
         MANTLE_US_EAST_1,
     )
+    assert (
+        resolved["Qwen"].max_tokens,
+        resolved["Qwen"].max_retries,
+        resolved["Qwen"].request_timeout,
+        resolved["Qwen"].streaming,
+    ) == (8192, 6, 300, False)
 
 
 def test_shipped_config_requires_explicit_aws_profile():
@@ -611,3 +600,25 @@ def test_shared_profile_endpoint_helper_rejects_lookalike_hosts(url):
 
     with pytest.raises(ValueError, match="requires a Bedrock"):
         bedrock_profile_region(url)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("MAX_TOKENS", "512"),
+        ("MAX_RETRIES", "0"),
+        ("REQUEST_TIMEOUT", "10"),
+        ("STREAMING", "true"),
+    ],
+)
+def test_named_presets_cannot_hide_explicit_spending_controls(field, value):
+    with pytest.raises(ValueError, match="Presets select model IDs and endpoints only"):
+        load_model_config("opinion", env=env(**{f"BIG_MODEL_{field}": value}))
+
+
+def test_secret_in_misconfigured_preset_is_not_echoed():
+    with pytest.raises(ValueError) as failure:
+        load_model_config(
+            "opinion", env=env(OPINION_MODEL_PRESET="PRIVATE_CREDENTIAL_VALUE")
+        )
+    assert "PRIVATE" not in str(failure.value)

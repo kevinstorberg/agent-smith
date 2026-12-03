@@ -112,7 +112,7 @@ class _TruncationGuard(BaseCallbackHandler):
         config = self._config
         settings = ", ".join(
             "MODEL_MAX_TOKENS" if prefix == "MODEL" else f"{prefix}_MODEL_MAX_TOKENS"
-            for prefix in config.settings_chain
+            for prefix in (config.settings_chain[0], "MODEL")
         )
         raise ModelOutputTruncatedError(
             f"Graph model role '{config.role}' ({config.model_id}) stopped at its "

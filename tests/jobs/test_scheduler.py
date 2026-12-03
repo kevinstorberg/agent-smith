@@ -1,4 +1,5 @@
 """Runtime tests for the background job scheduler engine (Tracer Bullet 2)."""
+
 from __future__ import annotations
 
 import asyncio
@@ -8,7 +9,11 @@ import pytest
 
 import services.jobs.scheduler as scheduler_module
 from services.jobs.models.config import create_config
-from services.jobs.models.execution import create_execution, get_execution, list_executions_for_job
+from services.jobs.models.execution import (
+    create_execution,
+    get_execution,
+    list_executions_for_job,
+)
 from services.jobs.models.job import create_job
 from services.jobs.schedule import parse_interval
 from services.jobs.scheduler import JobScheduler, execute_job
@@ -24,7 +29,14 @@ def test_parse_interval_valid():
 
 @pytest.mark.parametrize(
     "bad",
-    [{}, {"weeks": 1}, {"minutes": 0}, {"minutes": -1}, {"minutes": "x"}, {"minutes": True}],
+    [
+        {},
+        {"weeks": 1},
+        {"minutes": 0},
+        {"minutes": -1},
+        {"minutes": "x"},
+        {"minutes": True},
+    ],
 )
 def test_parse_interval_rejects_invalid(bad):
     with pytest.raises(ValueError):
@@ -49,7 +61,9 @@ async def test_execute_job_records_success():
         input_params={"command": "echo hello-exec"},
     )
 
-    result = await execute_job({"id": job_id, "input_params": {"command": "echo hello-exec"}})
+    result = await execute_job(
+        {"id": job_id, "input_params": {"command": "echo hello-exec"}}
+    )
 
     assert result["success"] is True
     assert result["exit_code"] == 0
@@ -150,7 +164,9 @@ async def test_seed_schedule_resumes_each_job_from_its_last_run(monkeypatch):
     jobs = [{"id": job_id, "schedule_config": every_two_days} for job_id in (1, 2, 3)]
     last_runs = {1: now - timedelta(days=1), 2: now - timedelta(days=3), 3: None}
     monkeypatch.setattr(JobScheduler, "_eligible_jobs", lambda self: jobs)
-    monkeypatch.setattr(scheduler_module, "_last_run_started", lambda job_id, device: last_runs[job_id])
+    monkeypatch.setattr(
+        scheduler_module, "_last_run_started", lambda job_id, device: last_runs[job_id]
+    )
 
     scheduler = JobScheduler(device_name="laptop")
     await scheduler._seed_schedule()
@@ -184,7 +200,9 @@ async def test_execute_job_bad_timeout_is_recorded_not_raised():
         schedule_config={"minutes": 5},
         input_params={"command": "echo x", "timeout": "abc"},
     )
-    result = await execute_job({"id": job_id, "input_params": {"command": "echo x", "timeout": "abc"}})
+    result = await execute_job(
+        {"id": job_id, "input_params": {"command": "echo x", "timeout": "abc"}}
+    )
     assert result["success"] is False
     items, total = list_executions_for_job(job_id, limit=5)
     assert total == 1
@@ -198,7 +216,9 @@ async def test_execute_job_timeout_status():
         schedule_config={"minutes": 5},
         input_params={"command": "sleep 5", "timeout": 0.2},
     )
-    result = await execute_job({"id": job_id, "input_params": {"command": "sleep 5", "timeout": 0.2}})
+    result = await execute_job(
+        {"id": job_id, "input_params": {"command": "sleep 5", "timeout": 0.2}}
+    )
     assert result["success"] is False
     items, _ = list_executions_for_job(job_id, limit=5)
     assert items[0]["status"] == "timeout"
@@ -214,7 +234,9 @@ async def test_execute_job_timeout_captures_partial_output():
         schedule_config={"minutes": 5},
         input_params={"command": command, "timeout": 2.0},
     )
-    result = await execute_job({"id": job_id, "input_params": {"command": command, "timeout": 2.0}})
+    result = await execute_job(
+        {"id": job_id, "input_params": {"command": command, "timeout": 2.0}}
+    )
     assert result["success"] is False
     assert "progress-before-hang" in result["output"]
     assert "timed out after" in result["error"]
@@ -289,3 +311,21 @@ def test_reconcile_only_affects_matching_device():
 
     assert get_execution(other)["status"] == "running"
     assert get_execution(local)["status"] == "interrupted"
+
+
+@pytest.mark.asyncio
+async def test_command_job_cannot_launch_a_live_agent(tmp_path):
+    marker = tmp_path / "launched"
+    executable = tmp_path / "codex"
+    executable.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+    executable.chmod(0o700)
+    command = f"'{executable}' exec 'never send this prompt'"
+    job_id = create_job(
+        name="JOBTEST Blocked Agent",
+        schedule_config={"minutes": 5},
+        input_params={"command": command},
+    )
+    result = await execute_job({"id": job_id, "input_params": {"command": command}})
+    assert result["success"] is False
+    assert "Agent CLI execution is disabled" in result["error"]
+    assert not marker.exists()

@@ -205,7 +205,18 @@ def test_audit_forces_automated_mode_and_sanitizes_its_pytest_environment(
     def checked(command, **options):
         captured.append((command, options))
         if "pytest" in command:
-            assert Path(options["env"]["MEMORY_STORE_PATH"]).is_dir()
+            child_env = options["env"]
+            assert Path(child_env["MEMORY_STORE_PATH"]).is_dir()
+            assert Path(child_env["HOME"]).is_dir()
+            assert child_env["HOME"] != os.environ.get("HOME")
+            assert (
+                Path(child_env["COSTS_CACHE_PATH"]).parent
+                == Path(child_env["HOME"]).parent
+            )
+            assert child_env["HF_HUB_DISABLE_IMPLICIT_TOKEN"] == "1"
+            assert child_env["HF_TOKEN_PATH"].startswith(
+                str(Path(child_env["HOME"]).parent)
+            )
             if pytest_fails:
                 raise RuntimeError("synthetic pytest failure")
 
@@ -366,3 +377,25 @@ def test_ordinary_application_environment_is_unchanged():
     expected = dict(env)
     sanitize_automated_environment(env)
     assert env == expected
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex", "gemini"])
+def test_agent_cli_is_blocked_before_process_creation(tmp_path, agent):
+    import stat
+
+    marker = tmp_path / "launched"
+    executable = tmp_path / agent
+    executable.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+    executable.chmod(stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
+    with pytest.raises(PaidModelCallBlocked, match="Agent CLI execution is disabled"):
+        subprocess.run([str(executable), "--version"], check=True)
+    assert not marker.exists()
+
+
+def test_shell_wrapped_agent_is_blocked_before_process_creation(tmp_path):
+    marker = tmp_path / "launched"
+    with pytest.raises(PaidModelCallBlocked, match="Agent CLI execution is disabled"):
+        subprocess.run(
+            ["/bin/sh", "-c", f"touch '{marker}'; codex exec 'never send'"], check=True
+        )
+    assert not marker.exists()

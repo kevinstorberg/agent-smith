@@ -15,6 +15,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def load_credentials() -> None:
+    from scripts.shared.automated_tests import require_model_calls_allowed
+
+    require_model_calls_allowed()
     # Copy only meeting configuration/credentials, never the production DB target.
     settings = read_env_file(ROOT / ".env")
     raw = os.environ.get(

@@ -23,13 +23,12 @@ FACTORY_ENV = {
     "AWS_REGION": "us-east-1",
     "MODEL_TEMPERATURE": "1.0",
     "MODEL_TOP_P": "0.95",
-    "MODEL_MAX_TOKENS": "8192",
+    "MODEL_MAX_TOKENS": "16384",
     "MODEL_MAX_RETRIES": "6",
     "MODEL_REQUEST_TIMEOUT": "300",
     "MODEL_STREAMING": "false",
     "BIG_MODEL_ID": "us.moonshotai.kimi-k3",
     "BIG_MODEL_SERVER_URL": "https://bedrock-runtime.{region}.amazonaws.com/openai/v1",
-    "BIG_MODEL_MAX_TOKENS": "16384",
     "SMALL_MODEL_ID": "qwen.qwen3-coder-480b-a35b-instruct",
     "SMALL_MODEL_SERVER_URL": "https://bedrock-mantle.{region}.api.aws/v1",
     "OPINION_MODEL_PRESET": "BIG",
@@ -83,7 +82,7 @@ def test_adapter_is_built_from_the_resolved_config(model_env, captured_adapter_k
     ]
 
 
-def test_shipped_memory_adapter_uses_preset_timeout_without_inheriting_retries(
+def test_shipped_memory_adapter_uses_global_timeout_and_explicit_role_retries(
     model_env, captured_adapter_kwargs
 ):
     for name, value in read_env_file(
@@ -119,7 +118,7 @@ def test_grader_role_builds_from_its_own_preset(model_env, captured_adapter_kwar
 def test_streaming_also_requests_usage_in_the_stream(
     model_env, captured_adapter_kwargs
 ):
-    model_env.setenv("BIG_MODEL_STREAMING", "true")
+    model_env.setenv("MODEL_STREAMING", "true")
 
     build_chat_model("opinion")
 
@@ -139,7 +138,7 @@ def test_extra_body_is_passed_through_as_a_plain_dict(
 
 
 def test_real_adapter_accepts_every_factory_option(model_env):
-    model_env.setenv("BIG_MODEL_STREAMING", "true")
+    model_env.setenv("MODEL_STREAMING", "true")
     model_env.setenv("OPINION_MODEL_EXTRA_BODY", '{"service_tier": "flex"}')
 
     model = build_chat_model("opinion")
@@ -227,7 +226,7 @@ def test_truncated_reply_raises_through_ainvoke():
     message = str(failure.value)
     assert "Graph model role 'opinion' (us.moonshotai.kimi-k3)" in message
     assert "64-token output cap" in message
-    assert "OPINION_MODEL_MAX_TOKENS, BIG_MODEL_MAX_TOKENS, MODEL_MAX_TOKENS" in message
+    assert "OPINION_MODEL_MAX_TOKENS, MODEL_MAX_TOKENS" in message
 
 
 def test_truncated_reply_raises_through_invoke():
@@ -293,3 +292,28 @@ def test_profile_model_guard_blocks_before_any_aws_access(model_env, monkeypatch
     model = build_chat_model("opinion")
     with pytest.raises(PaidModelCallBlocked):
         model.invoke("synthetic")
+
+
+def test_global_cost_controls_reach_the_model_adapter(
+    model_env, captured_adapter_kwargs
+):
+    model_env.setenv("MODEL_MAX_TOKENS", "256")
+    model_env.setenv("MODEL_MAX_RETRIES", "0")
+    model_env.setenv("MODEL_REQUEST_TIMEOUT", "8")
+    build_chat_model("opinion")
+    assert (
+        captured_adapter_kwargs["max_tokens"],
+        captured_adapter_kwargs["max_retries"],
+        captured_adapter_kwargs["timeout"],
+    ) == (256, 0, 8)
+
+
+def test_role_limit_reaches_adapter_without_changing_global_limit(
+    model_env, captured_adapter_kwargs
+):
+    model_env.setenv("MODEL_MAX_TOKENS", "512")
+    model_env.setenv("OPINION_MODEL_MAX_TOKENS", "128")
+    build_chat_model("opinion")
+    assert captured_adapter_kwargs["max_tokens"] == 128
+    build_chat_model("opinion_grader")
+    assert captured_adapter_kwargs["max_tokens"] == 512

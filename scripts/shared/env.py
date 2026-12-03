@@ -20,11 +20,15 @@ def read_env_file(path: Path) -> dict[str, str]:
             continue
         key, separator, val = line.partition("=")
         key = key.strip()
-        val = val.strip().strip("'\"")
+        val = val.strip()
         if not separator or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
             raise ValueError(f"Invalid environment assignment in {path.name}")
         if key in values:
             raise ValueError(f"Duplicate setting {key} in {path.name}")
+        if val.startswith(("'", '"')):
+            if len(val) < 2 or val[-1] != val[0]:
+                raise ValueError(f"Unclosed quoted value for {key} in {path.name}")
+            val = val[1:-1]
         values[key] = val
     return values
 
@@ -65,12 +69,12 @@ def environment(
             raise ValueError(
                 f"Settings conflict between .env and the process environment: {', '.join(conflicts)}"
             )
+    defaults = read_env_file(harness_root / ".env.default")
+    result = {**defaults, **inherited, **overrides, "APP_ENV": app_env}
     if not testing:
         from scripts.shared.settings import validate_setting_names
 
-        validate_setting_names({**inherited, **overrides})
-    defaults = read_env_file(harness_root / ".env.default")
-    result = {**defaults, **inherited, **overrides, "APP_ENV": app_env}
+        validate_setting_names(result)
     result.setdefault("MEMORY_STORE_PATH", str(harness_root / "memory_store" / app_env))
     sanitize_automated_environment(result)
     return result

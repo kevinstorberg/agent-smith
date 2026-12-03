@@ -460,8 +460,33 @@ def audit(args: argparse.Namespace, extra: list[str]) -> None:
         # Both SQL and local vector memory are discarded with the owned temporary cluster.
         import tempfile
 
-        with tempfile.TemporaryDirectory(prefix="agent-smith-test-memory-") as store:
-            env["MEMORY_STORE_PATH"] = store
+        with tempfile.TemporaryDirectory(
+            prefix="agent-smith-test-resources-"
+        ) as directory:
+            resources = Path(directory)
+            original_home = Path(env.get("HOME", str(Path.home())))
+            hub_cache = env.get(
+                "HF_HUB_CACHE",
+                str(
+                    Path(env.get("HF_HOME", str(original_home / ".cache/huggingface")))
+                    / "hub"
+                ),
+            )
+            for name, path in {
+                "HOME": resources / "home",
+                "XDG_CONFIG_HOME": resources / "config",
+                "XDG_DATA_HOME": resources / "data",
+                "XDG_STATE_HOME": resources / "state",
+                "XDG_CACHE_HOME": resources / "cache",
+                "HF_HOME": resources / "huggingface",
+                "COSTS_CACHE_PATH": resources / "costs",
+                "MEMORY_STORE_PATH": resources / "memory",
+            }.items():
+                path.mkdir()
+                env[name] = str(path)
+            env["HF_HUB_CACHE"] = hub_cache
+            env["HF_TOKEN_PATH"] = str(resources / "huggingface/token")
+            env["AWS_EC2_METADATA_DISABLED"] = "true"
             env["MEMORY_BACKEND"] = "lancedb"
             checked([python, "-m", "pytest", "tests/", "-v", *extra], env=env)
     if not args.backend_only:

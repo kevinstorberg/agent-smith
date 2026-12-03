@@ -14,6 +14,7 @@ from scripts import meetings
 
 def test_credentials_copy_only_configured_meeting_keys(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "environ", dict(os.environ))
+    monkeypatch.delenv("AGENT_SMITH_AUTOMATED_TESTS")
     sources = {
         "work": {
             "provider": "granola",
@@ -44,8 +45,19 @@ def test_credentials_copy_only_configured_meeting_keys(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("raw", ["false", '{"work":{"api_key_env":"DATABASE_URL"}}'])
 def test_credentials_reject_nonobjects_and_database_references(monkeypatch, raw):
+    monkeypatch.delenv("AGENT_SMITH_AUTOMATED_TESTS")
     monkeypatch.setenv("MEETING_SOURCES_JSON", raw)
     with pytest.raises(ValueError):
+        meetings.load_credentials()
+
+
+def test_automated_mode_blocks_live_credentials_before_file_access(monkeypatch):
+    from scripts.shared.automated_tests import PaidModelCallBlocked
+
+    monkeypatch.setattr(
+        meetings, "read_env_file", lambda *_: pytest.fail("Read device credentials")
+    )
+    with pytest.raises(PaidModelCallBlocked):
         meetings.load_credentials()
 
 

@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import pytest
 
-from services.chat.participants import ChatParticipant, chat_participants, find_participant
+from services.chat.participants import (
+    ChatParticipant,
+    chat_participants,
+    find_participant,
+)
 
 REGISTRY_ENV = {
     "CHAT_MODEL_NAMES": "Kimi, Qwen",
@@ -32,7 +36,9 @@ def test_participants_become_chat_model_roles_in_registry_order():
 
 def test_multi_word_names_map_to_one_settings_prefix():
     participants = chat_participants(
-        registry(CHAT_MODEL_NAMES="Kimi K3", CHAT_KIMI_K3_MODEL_ID="us.moonshotai.kimi-k3")
+        registry(
+            CHAT_MODEL_NAMES="Kimi K3", CHAT_KIMI_K3_MODEL_ID="us.moonshotai.kimi-k3"
+        )
     )
 
     assert participants == [ChatParticipant(name="Kimi K3", model_role="chat_kimi_k3")]
@@ -60,19 +66,28 @@ def test_participant_without_a_model_is_rejected():
 
 
 def test_participant_with_an_unknown_preset_is_rejected():
-    with pytest.raises(ValueError, match="no NOPE_MODEL_\\* settings are defined"):
+    with pytest.raises(
+        ValueError, match="CHAT_KIMI_MODEL_PRESET has no model definition"
+    ):
         chat_participants(registry(CHAT_KIMI_MODEL_PRESET="NOPE"))
 
 
 def test_obsolete_index_aligned_model_ids_are_rejected():
     with pytest.raises(ValueError, match="CHAT_MODEL_IDS is obsolete"):
-        chat_participants(registry(CHAT_MODEL_IDS="us.moonshotai.kimi-k3,qwen.qwen3-max"))
+        chat_participants(
+            registry(CHAT_MODEL_IDS="us.moonshotai.kimi-k3,qwen.qwen3-max")
+        )
 
 
 def test_names_sharing_a_settings_prefix_are_rejected():
-    with pytest.raises(ValueError, match="would both read CHAT_KIMI_K3_MODEL_\\* settings"):
+    with pytest.raises(
+        ValueError, match="would both read CHAT_KIMI_K3_MODEL_\\* settings"
+    ):
         chat_participants(
-            registry(CHAT_MODEL_NAMES="Kimi K3,Kimi-K3", CHAT_KIMI_K3_MODEL_ID="us.moonshotai.kimi-k3")
+            registry(
+                CHAT_MODEL_NAMES="Kimi K3,Kimi-K3",
+                CHAT_KIMI_K3_MODEL_ID="us.moonshotai.kimi-k3",
+            )
         )
 
 

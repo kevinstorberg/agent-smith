@@ -146,7 +146,7 @@ def test_misconfigured_registry_fails_the_post_before_storing_anything(monkeypat
         _post(room["id"], "@Kimi hello")
 
     assert failure.value.status_code == 422
-    assert "no UNCONFIGURED_MODEL_* settings are defined" in failure.value.detail
+    assert "has no model definition" in failure.value.detail
     assert get_one(room["id"], after_message_id=0)["messages"] == []
 
 

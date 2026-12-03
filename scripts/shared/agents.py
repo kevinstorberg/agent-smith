@@ -5,7 +5,6 @@ import time
 import tomllib
 from pathlib import Path
 
-import tomli_w
 
 # Harness consumers that run in-process (e.g. the opinion graph) rather than
 # syncing config files to disk. Assignable to items, never sync/unsync targets.
@@ -181,6 +180,8 @@ def _read_config(path: Path, fmt: str) -> dict:
 def _write_config(path: Path, data: dict, fmt: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if fmt == "toml":
+        import tomli_w
+
         path.write_text(tomli_w.dumps(data), encoding="utf-8")
     else:
         path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")

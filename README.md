@@ -1125,7 +1125,8 @@ ShellCheck. All added checks use public-repository guards and standard runners.
 
 Use `./audit.sh` for disposable PostgreSQL and local memory. Direct `pytest tests/`
 requires `DATABASE_URL` pointing to a dedicated loopback database ending in `_test`
-and `MEMORY_STORE_PATH` inside a disposable temporary directory. Test collection
+and `MEMORY_STORE_PATH` inside a disposable temporary directory. `./audit.sh` also
+isolates the test process home and cache directories. Test collection
 forces automated mode, removes inherited provider credentials, disables tracing,
 blocks paid model/AWS requests, and never reads `.env` or legacy override files.
 
@@ -1203,10 +1204,25 @@ Defaults select `MODEL_PROVIDER=bedrock`, `MODEL_AUTH_MODE=aws_profile`, and
 `MODEL_PRESET=KIMI_K3`. Each graph, including meeting summaries and Action Item
 proposals, uses those settings. Speaker attribution and Qwen chat explicitly select
 their own named models. Set `<ROLE>_MODEL_PRESET` to override a particular role.
-Model definitions live once in `.env.default`; a role's tuning settings override its
-selected preset, which overrides documented `MODEL_*` tuning defaults. Parent graph
-roles never supply credentials or settings to child roles. Region and authentication
-always remain application-wide.
+Model definitions contain only the model ID and endpoint. Spending controls have
+one rule: an explicit `<ROLE>_MODEL_*` value overrides its `MODEL_*` default.
+Presets never override token limits, retries, timeouts, or streaming settings.
+Parent graph roles never supply credentials or settings to child roles. Region and
+authentication always remain application-wide.
+
+For example, these `.env` settings reduce the shared completion limit, prevent SDK
+retries, and cap each request at 60 seconds:
+
+```dotenv
+MODEL_MAX_TOKENS=4096
+MODEL_MAX_RETRIES=0
+MODEL_REQUEST_TIMEOUT=60
+```
+
+The explicit role overrides are grouped directly below the model definitions in
+`.env.default`; set the corresponding role variable in `.env` when changing one of
+those overrides. The configuration report shows each role's actual limits so the
+effective settings can be checked before any model call.
 
 For explicit standalone Bedrock key authentication, set `MODEL_AUTH_MODE=api_key`
 and a single `MODEL_API_KEY` in `.env`. Never commit the key. API key mode does not
@@ -1221,7 +1237,7 @@ Settings in `.env.default` are documented defaults; `.env` or process values ove
 them. Do not define the same setting differently in both sources.
 
 Validate and print the resolved model/account settings without connecting to any
-service or displaying credentials:
+service or displaying credentials (database host/name and effective model limits are visible):
 
 ```sh
 .venv/bin/python -m scripts.manage config
@@ -1252,7 +1268,9 @@ running service or AWS account.
    their account selectors with one `AWS_ACCOUNT_ID`; resolve disagreements explicitly.
 4. Replace `GRAPH_MODEL_REGION` and role-specific regions with one `AWS_REGION`.
 5. Replace other `GRAPH_MODEL_*` tuning names with `MODEL_*`, using `MODEL_PRESET`
-   for the default model and explicit role overrides only where needed.
+   for the default model and explicit role overrides only where needed. Move any named
+   preset tuning settings, such as `KIMI_K3_MODEL_MAX_TOKENS`, to `MODEL_MAX_TOKENS`
+   or an explicit role override; preset tuning settings are rejected.
 6. Remove per-role/preset `*_MODEL_SERVER_API_KEY` settings; use the profile or one
    explicit `MODEL_API_KEY` with `MODEL_AUTH_MODE=api_key`.
 7. Move legacy files outside the checkout, check with `scripts.manage config`, then
@@ -1260,6 +1278,10 @@ running service or AWS account.
 
 Keep every real `.env` and AWS credential file private. Tests use temporary resources,
 strip inherited credentials, and block paid model requests even with live eval opt-in.
+Agent CLI subprocesses and live meeting-credential loading are also blocked. Audit
+processes use a temporary home, private config directories, and disposable cost caches.
+Public local-embedding weights can download anonymously on a cold cache; implicit
+Hub authentication and telemetry are disabled, and inference runs locally.
 
 ## Existing installations
 

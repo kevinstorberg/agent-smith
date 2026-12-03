@@ -177,9 +177,13 @@ class _RoleSettings:
     env: Mapping[str, str]
 
     def candidates(self, suffix: str) -> list[str]:
+        if suffix in {"MODEL_ID", "MODEL_SERVER_URL"}:
+            prefixes = self.prefixes[:-1]
+        else:
+            prefixes = (self.prefixes[0], GLOBAL_PREFIX)
         return [
             suffix if prefix == GLOBAL_PREFIX else f"{prefix}_{suffix}"
-            for prefix in self.prefixes
+            for prefix in prefixes
         ]
 
     def find(self, suffix: str) -> tuple[str, str] | None:
@@ -229,9 +233,14 @@ def _role_settings(
 
     reject_obsolete_model_authentication(env)
     prefixes = [role_prefix]
-    preset_name = env.get(f"{role_prefix}_MODEL_PRESET", env.get("MODEL_PRESET"))
+    preset_setting = (
+        f"{role_prefix}_MODEL_PRESET"
+        if f"{role_prefix}_MODEL_PRESET" in env
+        else "MODEL_PRESET"
+    )
+    preset_name = env.get(preset_setting)
     if preset_name is not None:
-        prefixes.append(_validated_preset(role_prefix, preset_name, levels, env))
+        prefixes.append(_validated_preset(preset_setting, preset_name, levels, env))
     prefixes.append(GLOBAL_PREFIX)
 
     _reject_obsolete_settings(prefixes, env)
@@ -239,23 +248,24 @@ def _role_settings(
 
 
 def _validated_preset(
-    role_prefix: str,
+    setting: str,
     preset_name: str,
     levels: list[str],
     env: Mapping[str, str],
 ) -> str:
-    setting = f"{role_prefix}_MODEL_PRESET"
     if not preset_name.strip():
         raise ValueError(
             f"{setting} is empty; name a preset or remove the setting. {SETTINGS_REFERENCE}"
         )
     try:
         preset = env_prefix(preset_name)
-    except ValueError as exc:
-        raise ValueError(f"{setting}: {exc}. {SETTINGS_REFERENCE}") from None
+    except ValueError:
+        raise ValueError(
+            f"{setting} must contain letters or digits. {SETTINGS_REFERENCE}"
+        ) from None
     if preset in levels:
         raise ValueError(
-            f"{setting}={preset_name!r} names a role settings level, not a preset. {SETTINGS_REFERENCE}"
+            f"{setting} names a role settings level, not a preset. {SETTINGS_REFERENCE}"
         )
     if f"{preset}_MODEL_PRESET" in env:
         raise ValueError(
@@ -264,9 +274,11 @@ def _validated_preset(
         )
     if not any(name.startswith(f"{preset}_MODEL_") for name in env):
         raise ValueError(
-            f"{setting} names preset {preset!r}, but no {preset}_MODEL_* settings are "
-            f"defined. {SETTINGS_REFERENCE}"
+            f"{setting} has no model definition; select a defined preset. {SETTINGS_REFERENCE}"
         )
+    from scripts.shared.settings import reject_preset_tuning
+
+    reject_preset_tuning(preset, env)
     return preset
 
 

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from scripts.shared.env import env_prefix
+
 MODEL_ROLES = (
     "opinion",
     "opinion_grader",
@@ -75,9 +77,29 @@ def reject_obsolete_model_authentication(env: Mapping[str, str]) -> None:
         )
 
 
+def reject_preset_tuning(prefix: str, env: Mapping[str, str]) -> None:
+    invalid = sorted(
+        f"{prefix}_MODEL_{field}"
+        for field in MODEL_FIELDS - {"ID", "SERVER_URL", "PRESET"}
+        if f"{prefix}_MODEL_{field}" in env
+    )
+    if invalid:
+        raise ValueError(
+            "Presets select model IDs and endpoints only; move "
+            + ", ".join(invalid)
+            + " to MODEL_* defaults or an explicit <ROLE>_MODEL_* override"
+        )
+
+
 def validate_setting_names(env: Mapping[str, str]) -> None:
     reject_obsolete_model_authentication(env)
     invalid = set(env) & LEGACY_SETTINGS
+    role_prefixes = {env_prefix(role) for role in MODEL_ROLES}
+    role_prefixes.update(
+        env_prefix(f"chat_{name}")
+        for name in env.get("CHAT_MODEL_NAMES", "").split(",")
+        if name.strip()
+    )
     for name in env:
         if name.startswith("GRAPH_MODEL_"):
             invalid.add(name)
@@ -92,6 +114,8 @@ def validate_setting_names(env: Mapping[str, str]) -> None:
             prefix, _, field = name.partition("_MODEL_")
             if field not in MODEL_FIELDS or prefix == "CHAT":
                 invalid.add(name)
+            elif prefix not in role_prefixes:
+                reject_preset_tuning(prefix, env)
     if invalid:
         raise ValueError(
             "Unsupported or obsolete settings: "
@@ -102,6 +126,7 @@ def validate_setting_names(env: Mapping[str, str]) -> None:
 
 def configuration_report(env: Mapping[str, str]) -> dict:
     from scripts.shared.database_safety import (
+        database_identity,
         validate_database_target,
         validate_certificate,
     )
@@ -114,6 +139,7 @@ def configuration_report(env: Mapping[str, str]) -> dict:
         raise ValueError("DATABASE_URL is required; set it in .env")
     validate_database_target(env.get("APP_ENV", "production"), url)
     validate_certificate(url)
+    host, port, database = database_identity(url)
     for name in ("AWS_COSTS_ENABLED", "PINECONE_COSTS_ENABLED"):
         if env.get(name, "false") not in {"true", "false"}:
             raise ValueError(f"{name} must be true or false")
@@ -125,7 +151,12 @@ def configuration_report(env: Mapping[str, str]) -> dict:
     ):
         AwsSettings.from_env(env)
     return {
-        "database": "configured (connection string redacted)",
+        "database": {
+            "host": host,
+            "port": port,
+            "name": database,
+            "credentials": "redacted",
+        },
         "model_provider": "bedrock",
         "model_authentication": env.get("MODEL_AUTH_MODE", "aws_profile"),
         "aws_region": env.get("AWS_REGION"),
@@ -133,4 +164,12 @@ def configuration_report(env: Mapping[str, str]) -> dict:
         "aws_profile": "configured" if env.get("AWS_PROFILE") else "not configured",
         "aws_costs_enabled": env.get("AWS_COSTS_ENABLED", "false") == "true",
         "models": {role: config.model_id for role, config in models.items()},
+        "model_limits": {
+            role: {
+                "max_tokens": config.max_tokens,
+                "max_retries": config.max_retries,
+                "timeout_seconds": config.request_timeout,
+            }
+            for role, config in models.items()
+        },
     }

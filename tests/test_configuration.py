@@ -15,6 +15,14 @@ def test_single_env_overrides_documented_defaults(tmp_path):
     assert environment(tmp_path, "production", {})["DASHBOARD_PORT"] == "8765"
 
 
+def test_role_override_uses_chat_names_from_documented_defaults(tmp_path):
+    (tmp_path / ".env.default").write_text("CHAT_MODEL_NAMES=Kimi,Qwen\n")
+    (tmp_path / ".env").write_text("CHAT_QWEN_MODEL_MAX_TOKENS=1024\n")
+    assert (
+        environment(tmp_path, "production", {})["CHAT_QWEN_MODEL_MAX_TOKENS"] == "1024"
+    )
+
+
 def test_conflicting_process_and_file_credentials_fail_without_values(tmp_path):
     (tmp_path / ".env").write_text("MODEL_API_KEY=PRIVATE_FILE_KEY\n")
     with pytest.raises(ValueError, match="Settings conflict.*MODEL_API_KEY") as failure:
@@ -84,6 +92,17 @@ def test_config_report_resolves_every_role_without_network_or_secrets(monkeypatc
     assert report["models"]["meeting_speaker"] == "openai.gpt-oss-20b-1:0"
     assert report["models"]["chat_qwen"] == "qwen.qwen3-coder-480b-a35b-instruct"
     assert report["model_authentication"] == "aws_profile"
+    assert report["database"] == {
+        "host": "db.invalid",
+        "port": 5432,
+        "name": "app",
+        "credentials": "redacted",
+    }
+    assert report["model_limits"]["meeting_memory"] == {
+        "max_tokens": 16384,
+        "max_retries": 0,
+        "timeout_seconds": 120,
+    }
 
 
 def test_invalid_database_port_does_not_echo_credentials():
@@ -193,3 +212,19 @@ def test_custom_credential_reference_cannot_remove_automated_guard():
     sanitize_automated_environment(env)
     assert env["AGENT_SMITH_AUTOMATED_TESTS"] == "1"
     assert "AGENT_SMITH_EVAL_RUN" not in env
+
+
+def test_postgres_process_environment_cannot_redirect_disposable_connections():
+    from scripts.shared.automated_tests import sanitize_automated_environment
+
+    env = {
+        "AGENT_SMITH_AUTOMATED_TESTS": "1",
+        "DATABASE_URL": "owned-disposable-url",
+        "PGHOSTADDR": "private-target",
+        "PGSERVICE": "private-service",
+        "PGPASSWORD": "private-password",
+        "PGPASSFILE": "private-file",
+    }
+    sanitize_automated_environment(env)
+    assert not any(name.startswith("PG") for name in env)
+    assert env["DATABASE_URL"] == "owned-disposable-url"
