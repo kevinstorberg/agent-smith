@@ -125,6 +125,7 @@ def validate_setting_names(env: Mapping[str, str]) -> None:
 
 
 def configuration_report(env: Mapping[str, str]) -> dict:
+    from services.meetings.config import auth_recovery_window
     from scripts.shared.database_safety import (
         database_identity,
         validate_database_target,
@@ -134,6 +135,7 @@ def configuration_report(env: Mapping[str, str]) -> dict:
     from services.graphs.model_config import load_model_config
 
     validate_setting_names(env)
+    recovery_window = auth_recovery_window(env)
     url = env.get("DATABASE_URL", "")
     if not url:
         raise ValueError("DATABASE_URL is required; set it in .env")
@@ -163,6 +165,7 @@ def configuration_report(env: Mapping[str, str]) -> dict:
         "aws_account": env.get("AWS_ACCOUNT_ID"),
         "aws_profile": "configured" if env.get("AWS_PROFILE") else "not configured",
         "aws_costs_enabled": env.get("AWS_COSTS_ENABLED", "false") == "true",
+        "meeting_auth_recovery_hours": recovery_window.total_seconds() / 3600,
         "models": {role: config.model_id for role, config in models.items()},
         "model_limits": {
             role: {

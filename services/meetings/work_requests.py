@@ -7,8 +7,16 @@ from uuid import UUID
 from psycopg2.extras import Json
 
 STAGES = ("memory", "profile")
-REASONS = ("memory_retry", "profile_retry", "transcript_retry", "participant_assignment",
-           "process_meeting", "manual_analysis", "manual_resume")
+REASONS = (
+    "memory_retry",
+    "profile_retry",
+    "transcript_retry",
+    "participant_assignment",
+    "process_meeting",
+    "manual_analysis",
+    "manual_resume",
+    "authentication_recovered",
+)
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _MAX_TIMESTAMP = 253_402_300_799_999_999
 
@@ -20,7 +28,9 @@ def _stage(stage: str) -> str:
 
 
 def _controls(controls: dict) -> dict:
-    if not isinstance(controls, dict) or not isinstance(controls.get("work_requests", {}), dict):
+    if not isinstance(controls, dict) or not isinstance(
+        controls.get("work_requests", {}), dict
+    ):
         raise ValueError("Meeting work requests require an object control map")
     return copy.deepcopy(controls)
 
@@ -36,7 +46,10 @@ def mark(controls: dict, stage: str, reason: str, *, requested_at: datetime) -> 
     if not 0 < stamp <= _MAX_TIMESTAMP:
         raise ValueError("Work request time must be within the supported UTC calendar")
     result = _controls(controls)
-    result.setdefault("work_requests", {})[stage] = {"requested_at": stamp, "reason": reason}
+    result.setdefault("work_requests", {})[stage] = {
+        "requested_at": stamp,
+        "reason": reason,
+    }
     return result
 
 
@@ -51,13 +64,19 @@ def consume(controls: dict, stages: tuple[str, ...]) -> dict:
 
 def _change(cur, meeting_id: str, transform) -> dict:
     key = str(UUID(str(meeting_id)))
-    cur.execute("SELECT manual_analysis,clock_timestamp() AS now FROM meeting_digestions WHERE meeting_id=%s FOR UPDATE", (key,))
+    cur.execute(
+        "SELECT manual_analysis,clock_timestamp() AS now FROM meeting_digestions WHERE meeting_id=%s FOR UPDATE",
+        (key,),
+    )
     row = cur.fetchone()
     if row is None:
         raise ValueError("Saved meeting processing state is unavailable")
     controls = transform(row["manual_analysis"], row["now"])
     if controls != row["manual_analysis"]:
-        cur.execute("UPDATE meeting_digestions SET manual_analysis=%s WHERE meeting_id=%s", (Json(controls), key))
+        cur.execute(
+            "UPDATE meeting_digestions SET manual_analysis=%s WHERE meeting_id=%s",
+            (Json(controls), key),
+        )
     return controls
 
 
@@ -66,6 +85,7 @@ def request(cur, meeting_id: str, stages: tuple[str, ...], reason: str) -> dict:
         for stage in stages:
             controls = mark(controls, stage, reason, requested_at=now)
         return controls
+
     return _change(cur, meeting_id, update)
 
 

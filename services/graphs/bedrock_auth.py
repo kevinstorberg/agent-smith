@@ -42,16 +42,7 @@ class BedrockProfileTokenProvider:
     def __call__(self) -> str:
         require_model_calls_allowed()
         with self._lock:
-            frozen = self._freeze_credentials()
-            if frozen != self._verified_credentials:
-                self._verify_account(frozen)
-                self._verified_credentials = frozen
-                _logger.info(
-                    "Bedrock authentication verified: profile=%s account=%s region=%s",
-                    self._authentication.profile_name,
-                    self._authentication.expected_account_id,
-                    self._region,
-                )
+            frozen = self._verified_snapshot()
             try:
                 token = provide_token(
                     region=self._region,
@@ -67,6 +58,24 @@ class BedrockProfileTokenProvider:
                     "AWS Bedrock token generator returned an invalid token"
                 )
             return token
+
+    def verify_credentials(self) -> None:
+        require_model_calls_allowed()
+        with self._lock:
+            self._verified_snapshot()
+
+    def _verified_snapshot(self) -> ReadOnlyCredentials:
+        frozen = self._freeze_credentials()
+        if frozen != self._verified_credentials:
+            self._verify_account(frozen)
+            self._verified_credentials = frozen
+            _logger.info(
+                "Bedrock authentication verified: profile=%s account=%s region=%s",
+                self._authentication.profile_name,
+                self._authentication.expected_account_id,
+                self._region,
+            )
+        return frozen
 
     def _freeze_credentials(self) -> ReadOnlyCredentials:
         try:

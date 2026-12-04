@@ -174,6 +174,36 @@ def test_each_request_freezes_credentials_and_rotated_snapshot_is_reverified(sdk
     assert sdk.clients[-1][1]["aws_access_key_id"] == SECOND.access_key
 
 
+def test_identity_probe_verifies_the_pinned_account_without_generating_a_token(sdk):
+    provider = BedrockProfileTokenProvider(AUTH, RUNTIME)
+    provider.verify_credentials()
+    assert sdk.sts_calls == 1
+    assert sdk.signed == []
+    sdk.snapshot = SECOND
+    provider.verify_credentials()
+    assert sdk.sts_calls == 2
+    assert sdk.signed == []
+
+
+def test_identity_probe_rejects_an_unexpected_account_without_signing(sdk):
+    sdk.account = "999900001111"
+    with pytest.raises(
+        BedrockAuthenticationError, match="does not match AWS_ACCOUNT_ID"
+    ):
+        BedrockProfileTokenProvider(AUTH, RUNTIME).verify_credentials()
+    assert sdk.signed == []
+
+
+def test_automated_identity_probe_is_blocked_before_aws_access(sdk, monkeypatch):
+    monkeypatch.setattr(
+        bedrock_auth, "require_model_calls_allowed", require_model_calls_allowed
+    )
+    with pytest.raises(PaidModelCallBlocked):
+        BedrockProfileTokenProvider(AUTH, RUNTIME).verify_credentials()
+    assert sdk.sessions == []
+    assert sdk.signed == []
+
+
 def test_sts_and_signing_share_one_snapshot_despite_a_concurrent_credential_change(sdk):
     sdk.during_sts = lambda: setattr(sdk, "snapshot", SECOND)
     BedrockProfileTokenProvider(AUTH, RUNTIME)()
