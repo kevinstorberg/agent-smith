@@ -87,6 +87,7 @@ def test_config_report_resolves_every_role_without_network_or_secrets(monkeypatc
         "psycopg2.connect", lambda *_a, **_k: pytest.fail("Database accessed")
     )
     report = configuration_report(env)
+    assert report["meeting_auth_recovery_hours"] == 48
     assert "PRIVATE" not in json.dumps(report)
     assert report["models"]["meeting_memory"] == "us.moonshotai.kimi-k3"
     assert report["models"]["meeting_speaker"] == "openai.gpt-oss-20b-1:0"
@@ -111,6 +112,11 @@ def test_invalid_database_port_does_not_echo_credentials():
     with pytest.raises(ValueError) as failure:
         database_identity("postgresql://user:PRIVATE_PASSWORD@host:PRIVATE_PORT/app")
     assert "PRIVATE" not in str(failure.value)
+
+
+def test_invalid_recovery_window_fails_before_database_configuration():
+    with pytest.raises(ValueError, match="MEETING_AUTH_RECOVERY_HOURS"):
+        configuration_report({"MEETING_AUTH_RECOVERY_HOURS": "invalid"})
 
 
 def test_test_mode_refuses_persistent_memory_path():

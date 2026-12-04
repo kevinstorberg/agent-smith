@@ -96,7 +96,8 @@ class MeetingGraph:
         return self.graph.get_graph(*args, **kwargs)
 
     async def ainvoke(self, inputs: dict):
-        from services.meetings.service import MeetingSyncError
+        from services.meetings.auth_recovery import recover_recent
+        from services.meetings.service import MeetingSyncError, run_db
 
         validate_input_values(inputs)
         state = {}
@@ -108,6 +109,11 @@ class MeetingGraph:
                     inputs.get("source"), deadline=run.deadline
                 ) as action_items:
                     async with asyncio.timeout(GRAPH_WORK_SECONDS):
+                        recovery = (
+                            await run_db(recover_recent, inputs.get("source"))
+                            if inputs.get("digest", True)
+                            else {"outcome": "disabled"}
+                        )
                         state = await self.graph.ainvoke(
                             {
                                 **inputs,
@@ -128,6 +134,7 @@ class MeetingGraph:
                 for key in ("transcript", "memories", "action_items")
             ],
         )
+        result["credential_recovery"] = recovery
         state["result"] = result
         if result.get("outcome") == "failed":
             raise MeetingSyncError(json.dumps(result, sort_keys=True)) from None
