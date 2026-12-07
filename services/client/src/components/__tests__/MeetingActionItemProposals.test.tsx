@@ -101,6 +101,44 @@ describe('MeetingActionItemProposals', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows saved filtering progress while work continues', () => {
+    render({
+      ...state,
+      status: 'pending',
+      phase: 'filtering',
+      candidate_count: 3,
+      candidates_checked: 2,
+      comparisons_checked: 126,
+    });
+    expect(
+      screen.getByText(
+        '3 candidates found · 2 checked · 126 comparisons saved',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Checking candidates against existing work.'),
+    ).toBeInTheDocument();
+  });
+
+  it.each([true, false])(
+    'explains a timeout with resumable progress: %s',
+    (can_resume) => {
+      render({
+        ...state,
+        status: 'failed',
+        error_type: 'ModelCallTimeoutError',
+        can_resume,
+      });
+      expect(
+        screen.getByText(/The model took too long to respond/),
+      ).toHaveTextContent(
+        can_resume
+          ? 'Retry continues from saved progress.'
+          : 'Retry starts a fresh analysis.',
+      );
+    },
+  );
+
   it('offers retry and reports source or job conflicts without task changes', async () => {
     request.mockRejectedValue(
       new Error('Meeting changed. Refresh before generating proposals.'),

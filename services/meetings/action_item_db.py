@@ -6,6 +6,7 @@ from psycopg2.extras import Json
 
 from services.action_items import db as tasks
 from services.meetings import db, management_db, stage_db
+from services.meetings.action_item_state import can_resume, current_checkpoint
 
 _ELIGIBLE = """m.available AND r.source_revision=m.revision AND r.source_hash=m.content_hash
     AND r.action_items_status='pending' AND r.action_items_next_attempt_at<=clock_timestamp()
@@ -219,17 +220,26 @@ def request(meeting_id: str, expected_revision: int) -> dict:
             )
         cur.execute(
             """INSERT INTO meeting_action_item_runs(meeting_id,source_revision,source_hash) VALUES(%s,%s,%s)
-            ON CONFLICT(meeting_id) DO UPDATE SET source_revision=EXCLUDED.source_revision,source_hash=EXCLUDED.source_hash,
-            action_items_status='pending',action_items_artifact='{}'::jsonb,action_items_attempts=0,
-            action_items_error=NULL,action_items_next_attempt_at=clock_timestamp(),claim_owner=NULL,claim_until=NULL,
-            updated_at=clock_timestamp() WHERE meeting_action_item_runs.claim_until IS NULL
-            OR meeting_action_item_runs.claim_until<=clock_timestamp() RETURNING meeting_id""",
+            ON CONFLICT(meeting_id) DO NOTHING""",
             (key, source["revision"], source["content_hash"]),
         )
-        if cur.fetchone() is None:
+        cur.execute(
+            "SELECT meeting_id FROM meeting_action_item_runs WHERE meeting_id=%s FOR UPDATE",
+            (key,),
+        )
+        record = _record(cur, key)
+        if record["running"]:
             raise management_db.MeetingManagementConflict(
                 "Action Item proposals are already being generated"
             )
+        artifact = record["action_items_artifact"] if can_resume(record) else {}
+        cur.execute(
+            """UPDATE meeting_action_item_runs SET source_revision=%s,source_hash=%s,
+            action_items_status='pending',action_items_artifact=%s,action_items_attempts=0,
+            action_items_error=NULL,action_items_next_attempt_at=clock_timestamp(),
+            claim_owner=NULL,claim_until=NULL,updated_at=clock_timestamp() WHERE meeting_id=%s""",
+            (source["revision"], source["content_hash"], Json(artifact), key),
+        )
     return status(key, worker_available=True)
 
 
@@ -246,6 +256,17 @@ def status(meeting_id: str, *, worker_available: bool | None = None) -> dict:
         if record and record["running"]
         else (record or {}).get("action_items_status", "not_queued")
     )
+    progress = {}
+    valid = current_checkpoint(record) and artifact.get("version") == 2
+    if valid:
+        checked = artifact.get("filter", {}).get("candidates", {})
+        progress = {
+            "candidate_count": len(artifact["items"]),
+            "candidates_checked": sum(item["complete"] for item in checked.values()),
+            "comparisons_checked": sum(
+                len(item["covered_keys"]) for item in checked.values()
+            ),
+        }
     return {
         "status": state,
         "worker_available": worker_available,
@@ -253,6 +274,8 @@ def status(meeting_id: str, *, worker_available: bool | None = None) -> dict:
         "attempts": (record or {}).get("action_items_attempts", 0),
         "error_type": (record or {}).get("action_items_error"),
         "reason": artifact.get("reason"),
-        **({"phase": artifact["phase"]} if artifact.get("version") == 2 else {}),
+        "can_resume": can_resume(record),
+        **progress,
+        **({"phase": artifact["phase"]} if valid else {}),
         "next_attempt_at": (record or {}).get("action_items_next_attempt_at"),
     }

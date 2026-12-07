@@ -42,6 +42,9 @@ export function MeetingActionItemProposals({
   const capacityBlocked =
     state?.status !== 'done' &&
     state?.error_type === 'ActionItemContextTooLarge';
+  const timedOut =
+    state?.error_type === 'ModelCallTimeoutError' ||
+    state?.error_type === 'StageNoProgressTimeout';
 
   return (
     <section
@@ -60,6 +63,18 @@ export function MeetingActionItemProposals({
       {state?.status === 'done' && state.reason && (
         <p className="text-muted-sm">{state.reason}</p>
       )}
+      {state?.status !== 'done' && state?.candidate_count !== undefined && (
+        <p className="text-muted-sm">
+          {state.candidate_count} candidates found ·{' '}
+          {state.candidates_checked ?? 0} checked ·{' '}
+          {state.comparisons_checked ?? 0} comparisons saved
+        </p>
+      )}
+      {active && state?.phase === 'filtering' && (
+        <p className="text-muted-sm">
+          Checking candidates against existing work.
+        </p>
+      )}
       {capacityBlocked && (
         <p className="text-muted-sm" role="status">
           The meeting summary or saved task history is too large to compare
@@ -68,7 +83,12 @@ export function MeetingActionItemProposals({
       )}
       {state?.status === 'failed' && !capacityBlocked && (
         <p className="text-muted-sm">
-          Proposal generation could not finish. Retry to continue.
+          {timedOut
+            ? 'The model took too long to respond. '
+            : 'Proposal generation could not finish. '}
+          {state.can_resume
+            ? 'Retry continues from saved progress.'
+            : 'Retry starts a fresh analysis.'}
         </p>
       )}
       {state?.status === 'pending' &&

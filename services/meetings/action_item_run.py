@@ -8,6 +8,10 @@ from services.action_items.proposal_contracts import ActionItemCandidate
 from services.config import MEMORY_EMBEDDING_DIMENSION, MEMORY_EMBEDDING_MODEL
 from services.memory.db import get_embeddings, get_memory_token_budget
 from services.meetings import action_item_filter
+from services.meetings.action_item_state import (
+    validate_checkpoint,
+    validate_coverage_shape,
+)
 from services.proposals.errors import ProposalConflictError
 
 from services.meetings import action_item_analysis, action_item_db, processing
@@ -77,7 +81,7 @@ class ActionItemRun(processing.ProcessingRun):
         key = record["meeting_id"]
         artifact = deepcopy(record["action_items_artifact"])
         if "items" in artifact:
-            _validate_checkpoint(artifact, record)
+            validate_checkpoint(artifact, record)
             if artifact.get("version") == 2:
                 return
             completed_prefix = artifact["offset"]
@@ -127,7 +131,7 @@ class ActionItemRun(processing.ProcessingRun):
     async def _filter_and_publish(self, record: dict, *, deadline: float) -> None:
         key = record["meeting_id"]
         artifact = deepcopy(record["action_items_artifact"])
-        _validate_checkpoint(artifact, record)
+        validate_checkpoint(artifact, record)
         candidates = artifact["items"]
         corpus = await run_db(proposal_corpus.snapshot)
         if _grounding_changed(candidates, corpus):
@@ -239,17 +243,28 @@ class ActionItemRun(processing.ProcessingRun):
                     pending,
                     candidate_ids=[int(index) for index in pending],
                 )
+                saved_windows = 0
                 for data in windows:
 
                     async def validate_source():
                         await run_db(action_item_db.assert_current, key, self.owner)
 
-                    outcome = await action_item_filter.analyze_window(
-                        artifact["input_snapshot"],
-                        data,
-                        deadline=deadline,
-                        validate_context=validate_source,
-                    )
+                    try:
+                        outcome = await action_item_filter.analyze_window(
+                            artifact["input_snapshot"],
+                            data,
+                            deadline=deadline,
+                            validate_context=validate_source,
+                        )
+                    except Exception as error:
+                        if (
+                            not saved_windows
+                            or processing.failure_category(error)
+                            != "ModelCallTimeoutError"
+                        ):
+                            raise
+                        await validate_source()
+                        return
                     decisions = [
                         action_item_filter.FilterDecision.model_validate(item)
                         for item in outcome["items"]
@@ -270,17 +285,24 @@ class ActionItemRun(processing.ProcessingRun):
                     await run_db(
                         action_item_db.save_progress, key, self.owner, artifact
                     )
+                    saved_windows += 1
             for identity, item in retained.items():
                 if not item["complete"]:
                     raise ValueError(
                         "Action Item filter did not cover every relevant comparison"
                     )
-            result = action_item_filter.reduce_decisions(
-                candidates,
-                records,
-                [{"items": item["results"]} for item in retained.values()],
-                dismissed=dismissed,
-            )
+            try:
+                result = action_item_filter.reduce_decisions(
+                    candidates,
+                    records,
+                    [{"items": item["results"]} for item in retained.values()],
+                    dismissed=dismissed,
+                )
+            except action_item_analysis.ActionItemAnalysisError:
+                # Replaying an unsafe semantic verdict cannot resolve it on retry.
+                artifact["filter"]["candidates"] = {}
+                await run_db(action_item_db.save_progress, key, self.owner, artifact)
+                raise
         artifact["phase"] = "publishing"
         await run_db(action_item_db.save_progress, key, self.owner, artifact)
         published = await run_db(
@@ -339,16 +361,10 @@ def _validate_coverage(
     records: dict,
     snapshot: dict,
 ) -> None:
-    if (
-        not isinstance(prior.get("covered_keys"), list)
-        or len(prior["covered_keys"]) != len(set(prior["covered_keys"]))
-        or set(prior["covered_keys"]) - set(keys)
-        or type(prior.get("complete")) is not bool
-        or not isinstance(prior.get("results"), list)
-        or (
-            prior["complete"]
-            and (set(prior["covered_keys"]) != set(keys) or not prior["results"])
-        )
+    validate_coverage_shape(prior)
+    if set(prior["covered_keys"]) - set(keys) or (
+        prior["complete"]
+        and (set(prior["covered_keys"]) != set(keys) or not prior["results"])
     ):
         raise ValueError("Saved Action Item semantic coverage is invalid")
     covered = set()
@@ -372,40 +388,3 @@ def _validate_coverage(
             raise ValueError(error)
     if covered != set(prior["covered_keys"]):
         raise ValueError("Saved filter coverage requires explicit comparison decisions")
-
-
-def _validate_checkpoint(artifact: dict, record: dict) -> None:
-    items, offset = artifact.get("items"), artifact.get("offset")
-    snapshot = artifact.get("input_snapshot")
-    if (
-        artifact.get("version", 1) not in {1, 2}
-        or (
-            artifact.get("version") == 2
-            and artifact.get("phase")
-            not in {"generated", "filtering", "publishing", "done"}
-        )
-        or not isinstance(items, list)
-        or (artifact.get("version", 1) == 1 and len(items) > 20)
-        or any(not isinstance(item, dict) for item in items)
-        or type(offset) is not int
-        or not 0 <= offset <= len(items)
-        or type(artifact.get("total_units")) is not int
-        or artifact.get("total_units") != len(items)
-        or not isinstance(artifact.get("published_ids"), list)
-        or any(
-            type(key) is not int or key <= 0
-            for key in artifact.get("published_ids", [])
-        )
-        or type(artifact.get("skipped_count")) is not int
-        or not 0 <= artifact["skipped_count"] <= offset
-        or not isinstance(snapshot, dict)
-        or snapshot.get("id") != record["meeting_id"]
-        or type(snapshot.get("revision")) is not int
-        or snapshot.get("revision") != record["source_revision"]
-        or snapshot.get("content_hash") != record["source_hash"]
-        or snapshot.get("summary_text") != record["snapshot"]["summary_text"]
-        or artifact.get("input_hash") != record["source_hash"]
-    ):
-        raise ValueError(
-            "Saved Action Item checkpoint is invalid; generate fresh proposals"
-        )

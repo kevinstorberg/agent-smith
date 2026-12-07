@@ -773,7 +773,8 @@ async def test_task_drift_reanalyzes_before_atomic_batch_publication(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "corruption", ["offset_out_of_range", "changed_frozen_summary"]
+    "corruption",
+    ["offset_out_of_range", "changed_frozen_summary", "invalid_filter_coverage"],
 )
 async def test_invalid_checkpoint_fails_before_publication_and_manual_generation_recovers(
     source, saved, runs, worker, monkeypatch, corruption
@@ -795,6 +796,8 @@ async def test_invalid_checkpoint_fails_before_publication_and_manual_generation
     assert len(calls) == 1 and proposal_rows(source) == []
     if corruption == "offset_out_of_range":
         artifact["offset"] = len(artifact["items"]) + 1
+    elif corruption == "invalid_filter_coverage":
+        artifact["filter"]["candidates"]["0"]["covered_keys"] = [{}]
     else:
         artifact["input_snapshot"]["summary_text"] = "A summary that was never captured"
         artifact["input_hash"] = "f" * 64
@@ -803,6 +806,8 @@ async def test_invalid_checkpoint_fails_before_publication_and_manual_generation
             "UPDATE meeting_action_item_runs SET action_items_artifact=%s WHERE meeting_id=%s",
             (Json(artifact), meeting["id"]),
         )
+    status = runs.status(meeting["id"], worker_available=True)
+    assert status["can_resume"] is False and "candidate_count" not in status
     failed = await generate(source)
     assert failed["outcome"] == "failed" and failed["error_type"] == "ValueError"
     assert len(calls) == 1 and proposal_rows(source) == []
