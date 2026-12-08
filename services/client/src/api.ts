@@ -655,6 +655,11 @@ export interface MeetingActionItemProposals {
   next_attempt_at: string | null;
   worker_available: boolean;
   reason?: string | null;
+  phase?: 'generated' | 'filtering' | 'publishing' | 'done';
+  candidate_count?: number;
+  candidates_checked?: number;
+  comparisons_checked?: number;
+  can_resume?: boolean;
 }
 
 export interface MeetingProcessingState {

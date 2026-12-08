@@ -18,7 +18,7 @@ from services.meetings.analysis import AnalysisContext, run_analysis
 from services.meetings.outputs import Evidence
 from services.meetings.participants import granola_note_owner
 
-MAX_COMPARISON_PAIRS = 512
+MAX_COMPARISON_PAIRS = 64
 MAX_CANDIDATES_PER_WINDOW = 8
 
 
@@ -280,18 +280,9 @@ def reduce_decisions(
         parent[max(left, right)] = min(left, right)
 
     blocked, relations, nonactionable = set(), {}, set()
-    actionability = {}
     for result in results:
         for raw in result["items"]:
             item = FilterDecision.model_validate(raw)
-            if (
-                item.candidate_id in actionability
-                and actionability[item.candidate_id] != item.actionable
-            ):
-                raise ActionItemAnalysisError(
-                    "Contradictory Action Item actionability decisions across comparison windows"
-                )
-            actionability[item.candidate_id] = item.actionable
             if not item.actionable or (
                 candidates[item.candidate_id]["action"] == "create"
                 and candidates[item.candidate_id]["changes"].get("status")
@@ -329,12 +320,12 @@ def reduce_decisions(
         groups.setdefault(root(index), []).append(index)
     keep, supersede, decisions = [], [], {}
     for indices in groups.values():
-        actionable = [index for index in indices if index not in nonactionable]
-        if not actionable:
+        # Equivalent wording must not bypass a negative ownership or actionability verdict.
+        if any(index in nonactionable for index in indices):
             for index in indices:
                 decisions[str(index)] = {"keep": False, "witnesses": []}
             continue
-        winner = min(actionable)
+        winner = min(indices)
         pending, witnesses = {}, set()
         blocked.clear()
         blocked.update(
@@ -342,7 +333,7 @@ def reduce_decisions(
             for index in indices
             if index in (dismissed or set())
         )
-        for index in actionable:
+        for index in indices:
             for record, relation in relations.get(index, []):
                 data = record["data"]
                 witnesses.add(record["key"])

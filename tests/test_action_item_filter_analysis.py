@@ -308,19 +308,14 @@ def test_filter_windows_bound_explicit_output_for_large_short_record_batches():
     covered = {str(index): [] for index in range(len(candidates))}
     for window in windows:
         assert len(window["candidate_ids"]) <= filtering.MAX_CANDIDATES_PER_WINDOW
-        assert (
-            sum(map(len, window["comparison_pairs"].values()))
-            <= filtering.MAX_COMPARISON_PAIRS
-        )
+        assert sum(map(len, window["comparison_pairs"].values())) <= 64
         for index, keys in window["comparison_pairs"].items():
             covered[index].extend(keys)
     expected = [record["key"] for record in records]
     assert all(keys == expected for keys in covered.values())
 
 
-@pytest.mark.parametrize(
-    "scenario", ["actionability", "group_relation", "competing_replacements"]
-)
+@pytest.mark.parametrize("scenario", ["group_relation", "competing_replacements"])
 def test_action_item_filter_rejects_contradictory_decisions_before_publication(
     scenario,
 ):
@@ -329,10 +324,7 @@ def test_action_item_filter_rejects_contradictory_decisions_before_publication(
         for index in range(2)
     ]
     pending = record(stale=True)
-    if scenario == "actionability":
-        candidates, rows = [NEW], [pending]
-        outcomes = [{"items": [decision()]}, {"items": [decision(actionable=False)]}]
-    elif scenario == "group_relation":
+    if scenario == "group_relation":
         candidates, rows = [NEW, NEW], [pending, *candidate_rows]
         outcomes = [
             {
@@ -362,6 +354,32 @@ def test_action_item_filter_rejects_contradictory_decisions_before_publication(
         ]
     with pytest.raises(ActionItemAnalysisError):
         filtering.reduce_decisions(candidates, rows, outcomes)
+
+
+def test_actionability_disagreement_excludes_only_the_affected_work():
+    outcomes = [
+        {"items": [decision(0), decision(1), decision(2, actionable=vote)]}
+        for vote in [False, True, True, True]
+    ]
+    result = filtering.reduce_decisions([NEW, NEW, NEW], [], outcomes)
+    assert result["keep"] == [0, 1]
+    assert result["decisions"]["2"]["keep"] is False
+
+
+def test_equivalent_candidate_cannot_bypass_a_nonactionable_verdict():
+    rows = [{"key": "candidate:1", "kind": "candidate", "data": NEW}]
+    outcomes = [
+        {
+            "items": [
+                decision(0, matches=[{"key": "candidate:1", "relation": "same"}]),
+                decision(1, actionable=False),
+                decision(2),
+            ]
+        }
+    ]
+    result = filtering.reduce_decisions([NEW, NEW, NEW], rows, outcomes)
+    assert result["keep"] == [2]
+    assert result["supersede"] == []
 
 
 def test_action_item_filter_late_import_older_meeting_cannot_replace_newer_pending_work():
