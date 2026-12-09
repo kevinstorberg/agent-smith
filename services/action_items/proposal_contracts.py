@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -58,3 +58,18 @@ class ActionItemCandidate(BaseModel):
             mode="json", exclude_unset=True, exclude={"expected_revision", "request_id"}
         )
         return self
+
+
+class ProposalInput(Contract):
+    proposal_id: PositiveInt
+
+
+class ProposalApprovalInput(ProposalInput, ProposalApprove):
+    pass
+
+
+class ProposalQuery(Contract):
+    status: Literal["pending", "approved", "rejected", "superseded"] | None = "pending"
+    limit: Annotated[int, Field(ge=1, le=100)] = 20
+    offset: Annotated[int, Field(ge=0)] = 0
+    q: Annotated[str, Field(max_length=1000)] = ""

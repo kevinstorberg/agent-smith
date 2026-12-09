@@ -6,7 +6,7 @@ from typing import Any
 
 from psycopg2.extras import RealDictCursor
 
-from scripts.shared.agents import AGENT_TARGETS
+from scripts.shared.agents import POSTING_AGENTS
 from services.chat.participants import find_participant
 from services.db import get_connection
 from services.api.models.shared.listing import search_pattern, sort_clause
@@ -225,9 +225,9 @@ def post_user_message(room_id: int, body: str) -> dict[str, Any]:
 
 
 def post_agent_message(room_id: int, agent: str, body: str) -> dict[str, Any]:
-    if agent not in AGENT_TARGETS:
+    if agent not in POSTING_AGENTS:
         raise ValueError(
-            f"agent must be one of {', '.join(sorted(AGENT_TARGETS))}; got {agent!r}"
+            f"agent must be one of {', '.join(sorted(POSTING_AGENTS))}; got {agent!r}"
         )
     return _post_message(room_id, agent, body)
 

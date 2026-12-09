@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 interface MessageCardProps {
   author: string;
-  createdAt: string;
+  createdAt?: string;
   body: string;
   fullDate?: boolean;
   className?: string;
@@ -19,22 +19,24 @@ export function MessageCard({
   metadata,
   children,
 }: MessageCardProps) {
-  const timestamp = new Date(createdAt);
+  const timestamp = createdAt ? new Date(createdAt) : null;
   return (
     <article className={`chat-message chat-message-${author} ${className}`}>
       <div className="chat-message-meta">
         <strong>{author}</strong>
-        <time dateTime={createdAt}>
-          {fullDate
-            ? timestamp.toLocaleString([], {
-                dateStyle: 'medium',
-                timeStyle: 'short',
-              })
-            : timestamp.toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
-        </time>
+        {timestamp && (
+          <time dateTime={createdAt}>
+            {fullDate
+              ? timestamp.toLocaleString([], {
+                  dateStyle: 'medium',
+                  timeStyle: 'short',
+                })
+              : timestamp.toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+          </time>
+        )}
       </div>
       {metadata}
       <div className="chat-message-body">{children ?? body}</div>

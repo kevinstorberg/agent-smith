@@ -16,7 +16,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from scripts.shared.agents import AGENT_TARGETS
+from scripts.shared.agents import POSTING_AGENTS
 from scripts.shared.env import env_prefix
 from services.graphs.model_config import resolve_model_id
 
@@ -25,7 +25,7 @@ CHAT_MODEL_ROLE = "chat"
 
 # Identities that AI participants may never claim: the human seat plus the
 # real coding-agent sessions that post via the MCP chat_post surface.
-RESERVED_CHAT_AUTHORS = frozenset({"user"}) | frozenset(AGENT_TARGETS)
+RESERVED_CHAT_AUTHORS = frozenset({"user"}) | frozenset(POSTING_AGENTS)
 
 
 @dataclass(frozen=True)

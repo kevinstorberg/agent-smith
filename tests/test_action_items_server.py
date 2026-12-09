@@ -85,7 +85,14 @@ async def test_action_items_actual_mounted_mcp_and_rest_share_one_resource():
         } | {
             f"action_item_epic_{suffix}"
             for suffix in ("list", "create", "rename", "delete")
-        } | {"action_item_set_epic", "action_item_queue_list", "action_item_queue_move"}
+        } | {
+            "action_item_set_epic",
+            "action_item_queue_list",
+            "action_item_queue_move",
+        } | {
+            f"action_item_proposal_{suffix}"
+            for suffix in ("list", "get", "approve", "reject")
+        }
         assert all(
             tool["inputSchema"]["additionalProperties"] is False for tool in tools
         )

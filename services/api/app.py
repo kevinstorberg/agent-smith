@@ -49,35 +49,17 @@ from services.api.routers import (
     profiles,
     proposals,
 )
-from services.memory.server import mcp as memory_mcp
-from services.plans.server import mcp as plans_mcp
-from services.harness.server import mcp as harness_mcp
-from services.evals.server import mcp as evals_mcp
-from services.graphs.server import mcp as graphs_mcp
-from services.jobs.server import mcp as jobs_mcp
-from services.chat.server import mcp as chat_mcp
-from services.news_feed.server import mcp as news_feed_mcp
-from services.meetings.server import mcp as meetings_mcp
-from services.action_items.server import mcp as action_items_mcp
-from services.profiles.server import mcp as profiles_mcp
+from services.mcp_registry import native_servers
+from services.api.routers import assistant
+from services.assistant.oauth import OAuthCallbackLogFilter, PrivateOAuthErrorFilter
 from services.jobs.scheduler import JobScheduler
 
-MCP_SERVERS = [
-    memory_mcp,
-    plans_mcp,
-    harness_mcp,
-    evals_mcp,
-    graphs_mcp,
-    jobs_mcp,
-    chat_mcp,
-    news_feed_mcp,
-    meetings_mcp,
-    action_items_mcp,
-    profiles_mcp,
-]
+MCP_SERVERS = list(native_servers().values())
 
 # Stateless transports finish after every request, so their INFO cleanup messages are routine noise.
 logging.getLogger("mcp.server.streamable_http").setLevel(logging.WARNING)
+logging.getLogger("uvicorn.access").addFilter(OAuthCallbackLogFilter())
+logging.getLogger("mcp.client.auth.oauth2").addFilter(PrivateOAuthErrorFilter())
 
 
 @asynccontextmanager
@@ -100,7 +82,11 @@ async def lifespan(app):
         await scheduler.start()
         stack.push_async_callback(scheduler.stop)
         await stack.enter_async_context(pinecone_collector())
-        yield
+        try:
+            yield
+        finally:
+            if hasattr(app.state, "assistant_runtime"):
+                await app.state.assistant_runtime.close()
 
 
 app = FastAPI(
@@ -116,6 +102,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(assistant.router, prefix="/api/assistant", tags=["assistant"])
 app.include_router(harness_router, prefix="/api/harness", tags=["harness"])
 app.include_router(
     action_items.router, prefix="/api/action-items", tags=["action-items"]

@@ -11,7 +11,14 @@ bootstrap()
 
 from mcp.types import ToolAnnotations
 
-from services.action_items import db, queue_db
+from services.action_items import db, queue_db, proposals
+from services.action_items.proposal_contracts import (
+    ProposalInput,
+    ProposalApprovalInput,
+    ProposalQuery,
+    ProposalApprove,
+    ProposalPlacement,
+)
 from services.action_items.contracts import (
     Contract,
     Create,
@@ -80,6 +87,10 @@ class ActionItemsMCP(ContractMCP):
 _READ = ToolAnnotations(readOnlyHint=True, destructiveHint=False)
 _WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=False)
 _INPUTS = {
+    "action_item_proposal_list": ProposalQuery,
+    "action_item_proposal_get": ProposalInput,
+    "action_item_proposal_approve": ProposalApprovalInput,
+    "action_item_proposal_reject": ProposalInput,
     "action_item_list": Query,
     "action_item_get": ItemInput,
     "action_item_create": Create,
@@ -340,9 +351,48 @@ def action_item_set_epic(
     )
 
 
+def action_item_proposal_list(
+    status: str | None = "pending", limit: int = 20, offset: int = 0, q: str = ""
+) -> dict:
+    """List proposed Action Items for review, including source evidence and current Epic snapshots."""
+    return proposals.list_for_review(
+        status=status, limit=limit, offset=offset, q=q, sort="newest"
+    )
+
+
+def action_item_proposal_get(proposal_id: PositiveInt) -> dict:
+    """Read a proposal, evidence, current target and Epic snapshots before approving or rejecting it."""
+    return proposals.get_for_review(proposal_id)
+
+
+def action_item_proposal_approve(
+    proposal_id: PositiveInt,
+    placement: ProposalPlacement | None = None,
+    complete: bool = False,
+) -> dict:
+    """Convert a proposal into an actual Action Item, or apply its proposed update atomically.
+
+    Optional placement chooses an Epic using fresh expected_parent/destination revision/cohort snapshots.
+    Omit placement to keep the current Epic. complete=true applies the proposal and completes the task.
+    Stale source, target or Epic state conflicts; reread before retrying. Replay the exact original decision.
+    """
+    return proposals.promote_proposal(
+        proposal_id, ProposalApprove(placement=placement, complete=complete)
+    )
+
+
+def action_item_proposal_reject(proposal_id: PositiveInt) -> dict:
+    """Dismiss a proposal without creating or changing an Action Item; preserves the review record."""
+    return proposals.reject_proposal(proposal_id)
+
+
 def create_server() -> ActionItemsMCP:
     server = ActionItemsMCP("action-items - create and manage a shared to-do list")
     for function in (
+        action_item_proposal_list,
+        action_item_proposal_get,
+        action_item_proposal_approve,
+        action_item_proposal_reject,
         action_item_list,
         action_item_get,
         action_item_create,
@@ -364,6 +414,8 @@ def create_server() -> ActionItemsMCP:
             _READ
             if function
             in (
+                action_item_proposal_list,
+                action_item_proposal_get,
                 action_item_list,
                 action_item_get,
                 action_item_project_list,

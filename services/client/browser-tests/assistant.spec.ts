@@ -1,0 +1,175 @@
+import { test, expect, type APIRequest } from './fixtures';
+import { fakeSpeech, speak, type VoiceWindow } from './speechFixture';
+import { expectControlReachable, expectDocumentContained } from './geometry';
+
+const id = '10000000-0000-4000-8000-000000000001';
+const root = '/api/assistant';
+const conversation = root + '/conversations/' + id;
+const initial = () => ({
+  id,
+  messages: [] as { type: string; data: { content: string } }[],
+  turn: null as null | { status: string; error: string | null },
+  actions: [] as {
+    id: string;
+    name: string;
+    status: string;
+    arguments: object;
+    result: string | null;
+    expires_at: string;
+  }[],
+});
+
+test('Global dock preserves drafts, dictates explicitly, previews changes and stops work', async ({
+  page,
+  fixtureAPI,
+}) => {
+  await fakeSpeech(page);
+  let state = initial();
+  let sends = 0;
+  let applies = 0;
+  let stops = 0;
+  fixtureAPI.get(root + '/config', {
+    model: 'configured-bedrock-model',
+    profile: 'company-profile',
+    region: 'us-east-1',
+    account: '123456789012',
+  });
+  fixtureAPI.get(root + '/tools', {
+    servers: [{ key: '1', name: 'action-items', status: 'ready' }],
+    tool_count: 20,
+  });
+  fixtureAPI.mock('POST', root + '/conversations', { id });
+  fixtureAPI.get(conversation, () => state);
+  fixtureAPI.mock('POST', conversation + '/send', ({ request }: APIRequest) => {
+    sends++;
+    state = {
+      ...state,
+      messages: [
+        ...state.messages,
+        { type: 'human', data: { content: request.postDataJSON().body } },
+      ],
+      turn: { status: 'waiting_for_confirmation', error: null },
+      actions: [
+        {
+          id: 'action-1',
+          name: 'harness: harness_upsert',
+          status: 'pending',
+          arguments: { name: 'coordination', item_type: 'rule' },
+          expires_at: '2099-01-01T00:00:00Z',
+          result: null,
+        },
+      ],
+    };
+    return state;
+  });
+  fixtureAPI.mock('POST', conversation + '/actions/action-1', () => {
+    applies++;
+    state.actions[0].status = 'completed';
+    state.turn = { status: 'running', error: null };
+    return state;
+  });
+  fixtureAPI.mock('POST', conversation + '/stop', () => {
+    stops++;
+    state.turn = {
+      status: 'cancelled',
+      error: 'Stopped; applied changes remain.',
+    };
+    return state;
+  });
+  await page.goto('/missing-page');
+  const launcher = page.getByRole('button', { name: 'Ask Smith', exact: true });
+  await expectControlReachable(launcher);
+  expect(sends).toBe(0);
+  await launcher.click();
+  const dock = page.getByRole('dialog', { name: 'Ask Smith' });
+  const input = dock.getByRole('textbox', { name: 'Message Smith' });
+  await input.fill('Update my harness');
+  await dock
+    .getByRole('button', { name: 'Start dictation', exact: true })
+    .click();
+  await speak(page, 'with a coordination rule');
+  await expect(input).toHaveValue('Update my harness with a coordination rule');
+  expect(sends).toBe(0);
+  await expect(
+    dock.getByRole('button', { name: 'Send', exact: true }),
+  ).toBeDisabled();
+  await dock
+    .getByRole('button', { name: 'Stop dictation', exact: true })
+    .click();
+  await dock.getByRole('button', { name: 'Close assistant' }).click();
+  await launcher.click();
+  await expect(input).toHaveValue('Update my harness with a coordination rule');
+  await input.press('Enter');
+  await expect(
+    dock.getByRole('button', { name: 'Apply', exact: true }),
+  ).toBeVisible();
+  expect(sends).toBe(1);
+  expect(applies).toBe(0);
+  await expectControlReachable(
+    dock.getByRole('button', { name: 'Apply', exact: true }),
+  );
+  await dock.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(
+    dock.getByRole('button', { name: 'Stop', exact: true }),
+  ).toBeVisible();
+  await dock.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect.poll(() => stops).toBe(1);
+  expect(applies).toBe(1);
+  expect(sends).toBe(1);
+  await input.fill('Keep this draft');
+  await dock
+    .getByRole('button', { name: 'Start dictation', exact: true })
+    .click();
+  await input.press('Escape');
+  await expect(dock).toHaveCount(0);
+  expect(
+    await page.evaluate(() => (window as VoiceWindow).testRecognitionAborted),
+  ).toBe(true);
+  await expect(launcher).toBeFocused();
+  await launcher.click();
+  await expect(input).toHaveValue('Keep this draft');
+  await expectDocumentContained(page);
+  await page.screenshot({ path: test.info().outputPath('assistant.png') });
+  await page.setViewportSize({
+    width: page.viewportSize()!.width,
+    height: 500,
+  });
+  await expectControlReachable(input);
+  await expectControlReachable(
+    dock.getByRole('button', { name: 'Send', exact: true }),
+  );
+  await expectDocumentContained(page);
+});
+
+test('Opening, collapsing and restoring history never sends a message', async ({
+  page,
+  fixtureAPI,
+}) => {
+  await page.addInitScript(
+    (value) => localStorage.setItem('smith-conversation', value),
+    id,
+  );
+  fixtureAPI.get(root + '/config', {
+    model: 'configured-bedrock-model',
+    profile: 'company-profile',
+    region: 'us-east-1',
+    account: '123456789012',
+  });
+  fixtureAPI.get(root + '/tools', { servers: [], tool_count: 0 });
+  fixtureAPI.get(conversation, {
+    ...initial(),
+    messages: [
+      { type: 'human', data: { content: 'Earlier request' } },
+      { type: 'ai', data: { content: 'Earlier reply' } },
+    ],
+  });
+  await page.goto('/missing-page');
+  await page.getByRole('button', { name: 'Ask Smith', exact: true }).click();
+  await expect(page.getByText('Earlier reply')).toBeVisible();
+  await page.getByRole('button', { name: 'Close assistant' }).click();
+  await page.getByRole('button', { name: 'Ask Smith', exact: true }).click();
+  await expect(page.getByText('Earlier request')).toBeVisible();
+  expect(
+    fixtureAPI.requests.filter((request) => request.method === 'POST'),
+  ).toHaveLength(0);
+});

@@ -767,3 +767,19 @@ def publish_filtered_batch(
         raise ProposalConflictError(
             "Action Item publication raced with an existing proposal; refilter current inputs"
         ) from None
+
+
+def list_for_review(**filters) -> dict:
+    from services.api.models.action_item_proposal import list_proposals
+
+    items, total = list_proposals(**filters)
+    return {"items": review_details(items), "total": total}
+
+
+def get_for_review(proposal_id: int) -> dict:
+    from services.proposals.errors import ProposalNotFoundError
+
+    proposal = ActionItemProposalModel.read(proposal_id)
+    if proposal is None:
+        raise ProposalNotFoundError(f"Action Item proposal not found: {proposal_id}")
+    return {**review_details([proposal])[0], "current_target": current_target(proposal)}

@@ -1021,8 +1021,51 @@ room via the `chat` graph. Only User messages trigger mentions, so agents and AI
 participants can never summon each other into a loop; agents can still summon one
 deliberately with `run_graph("chat", {"room_id": N, "participant": "Kimi"})`. Each
 participant name is also its stored message author, so pick names that don't collide
-with `user`/`claude`/`codex`/`gemini` (enforced at startup). The graphs MCP server
+with `user`/`claude`/`codex`/`gemini`/`smith` (enforced at startup). The graphs MCP server
 must be restarted to refresh the `run_graph` tool description after changing graphs.
+
+## Ask Smith
+
+**Ask Smith** stays in the bottom-right corner throughout the dashboard. Type a
+request, or use **Dictate** and review the text before pressing **Send**. Closing
+the panel preserves the draft and conversation; **New chat** starts fresh.
+Opening the panel or loading history does not call a model.
+
+Smith can organize Action Items and Epics, review proposed Action Items, create or
+close Chat Rooms, and update your harness through MCP tools. For example:
+“Review my pending proposals and convert the approved ones into the Release Epic.”
+The Action Items MCP now also exposes `action_item_proposal_list`,
+`action_item_proposal_get`, `action_item_proposal_approve` and
+`action_item_proposal_reject`; approval supports Epic placement and completion.
+Chat MCP adds `chat_list`, `chat_create` and `chat_close` while retaining room history.
+
+Ordinary native reads and Action Item/chat changes run directly. Destructive,
+harness and external operations show their exact arguments for **Apply** or
+**Cancel**. Enable **Confirm every change** for additional previews. Confirmation
+expires after ten minutes and never starts another model reply automatically.
+**Stop** cancels future work; completed changes remain, and uncertain outcomes
+must be checked before retrying. Requests have bounded time and tool-call limits.
+
+**Model and tools** shows this device’s configured Bedrock model, profile and AWS
+account. Smith uses the existing model factory and `MODEL_PRESET`/AWS settings;
+no new credentials, account switch or environment file is needed. The existing
+optional role override is `ASSISTANT_MODEL_PRESET`; AWS authentication stays
+application-wide. Model requests follow the same configured endpoint and billing.
+
+The tool catalog comes from enabled shared/Agent Smith harness records, with
+HTTP, SSE and stdio support. Unavailable servers appear explicitly. Use **Connect**
+for an OAuth service, follow **Authorize connection**, then **Refresh tools**.
+Smith never borrows Claude/Codex/Gemini’s private tokens. Its OAuth credentials stay
+in private files under `~/.local/share/agent-smith/assistant-oauth`, outside the
+database and model context; refresh uses the original verified provider metadata.
+Native MCP calls retain existing validation, revisions and transactional approval.
+Business data is accessed exclusively through MCP; no general SQL or shell tool
+is installed. The assistant itself posts as `smith`.
+
+The assistant uses a two-node model/tools LangGraph with no rubric or grader.
+Tests use scripted models and isolated MCP/OAuth/database fixtures. Real provider
+authorization, real speech recognition and a billed Bedrock tool-call smoke check
+remain manual checks; automated tests never perform them.
 
 ## News Feed
 

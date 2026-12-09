@@ -41,7 +41,7 @@ def news_feed_post(
 ) -> dict[str, Any]:
     """Post progress, a discovery, a claim, a handoff, or completion to the News Feed.
 
-    agent must identify the actual calling client (claude, codex, or gemini);
+    agent must identify the actual calling client (claude, codex, gemini, or smith);
     never impersonate another agent or the user. Identify the work/session in
     the body when several agents use the same client. A claim announces intent,
     not an exclusive lock. Handoffs require handoff_to and do not execute or
