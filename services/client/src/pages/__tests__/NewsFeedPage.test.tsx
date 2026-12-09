@@ -36,16 +36,17 @@ function update(
   };
 }
 
-function page(items: NewsFeedUpdate[], before?: number): FeedPage {
+function page(items: NewsFeedUpdate[], before?: number, offset = 0): FeedPage {
   const matches = items
     .filter((item) => before === undefined || item.id < before)
     .sort((a, b) => b.id - a.id);
-  const shown = matches.slice(0, 20);
+  const shown = matches.slice(offset, offset + 20);
   return {
     items: shown,
+    total: matches.length,
     next_after_id: shown[0]?.id ?? 0,
     next_before_id: shown.at(-1)?.id ?? null,
-    has_more: matches.length > 20,
+    has_more: matches.length > offset + 20,
   };
 }
 
@@ -64,9 +65,11 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.clearAllMocks();
   vi.spyOn(Math, 'random').mockReturnValue(0);
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(200);
   updates = Array.from({ length: 60 }, (_, index) => update(index + 1));
-  vi.mocked(api.newsFeed.read).mockImplementation(async (before) =>
-    page(updates, before),
+  vi.mocked(api.newsFeed.read).mockImplementation(async (before, offset) =>
+    page(updates, before, offset),
   );
   vi.mocked(api.newsFeed.post).mockImplementation(async (input) => {
     const posted = update(updates.length + 1, { ...input, author: 'user' });
@@ -97,6 +100,24 @@ async function renderFeed() {
 }
 
 describe('NewsFeedPage', () => {
+  it('jumps directly to numbered pages with real totals and chronological messages', async () => {
+    await renderFeed();
+    expect(screen.getByText('Showing 1–20 of 60')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '3' }));
+    await screen.findByText('Showing 41–60 of 60');
+    expect(api.newsFeed.read).toHaveBeenLastCalledWith(61, 40);
+    expect(cards()[0]).toHaveTextContent('Update 1');
+    expect(cards().at(-1)!).toHaveTextContent('Update 20');
+    updates.push(update(61));
+    await tick();
+    expect(screen.getByText('Showing 41–60 of 60')).toBeVisible();
+    expect(cards()[0]).toHaveTextContent('Update 1');
+    fireEvent.click(screen.getByRole('button', { name: '1' }));
+    await screen.findByText('Showing 1–20 of 60');
+    expect(cards()[0]).toHaveTextContent('Update 41');
+    expect(cards().at(-1)!).toHaveTextContent('Update 60');
+  });
+
   it('shows the latest twenty updates with full dates and safe clickable Markdown', async () => {
     updates[59] = update(60, {
       kind: 'handoff',
@@ -111,8 +132,8 @@ describe('NewsFeedPage', () => {
       'https://github.com/example/repo/pull/1',
     );
     expect(cards()).toHaveLength(20);
-    expect(cards()[0].querySelector('time')).toHaveTextContent('2026');
-    expect(cards()[0].querySelector('time')).toHaveAttribute(
+    expect(cards().at(-1)!.querySelector('time')).toHaveTextContent('2026');
+    expect(cards().at(-1)!.querySelector('time')).toHaveAttribute(
       'datetime',
       updates[59].created_at,
     );
@@ -132,36 +153,36 @@ describe('NewsFeedPage', () => {
 
   it('keeps older and newer pages pinned while fresh updates arrive', async () => {
     await renderFeed();
-    fireEvent.click(screen.getByRole('button', { name: 'Older' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByText('Update 40');
-    expect(api.newsFeed.read).toHaveBeenLastCalledWith(41);
+    expect(api.newsFeed.read).toHaveBeenLastCalledWith(61, 20);
     updates.push(update(61));
     await tick();
-    expect(cards()[0]).toHaveTextContent('Update 40');
-    fireEvent.click(screen.getByRole('button', { name: 'Newer' }));
+    expect(cards().at(-1)!).toHaveTextContent('Update 40');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
     await screen.findByText('Update 60');
-    expect(api.newsFeed.read).toHaveBeenLastCalledWith(61);
+    expect(api.newsFeed.read).toHaveBeenLastCalledWith(61, 0);
     expect(screen.queryByText('Update 61')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Back to latest' }));
     await screen.findByText('Update 61');
     expect(cards()).toHaveLength(20);
-    expect(cards()[0]).toHaveTextContent('Update 61');
+    expect(cards().at(-1)!).toHaveTextContent('Update 61');
     expect(pane()).toHaveFocus();
   });
 
-  it('automatically follows latest updates only at the top with an empty draft', async () => {
+  it('automatically follows latest updates only at the bottom with an empty draft', async () => {
     await renderFeed();
     updates.push(update(61));
     await tick();
-    expect(cards()[0]).toHaveTextContent('Update 61');
+    expect(cards().at(-1)!).toHaveTextContent('Update 61');
     fireEvent.scroll(pane(), { target: { scrollTop: 250 } });
     updates.push(update(62));
     await tick();
-    expect(cards()[0]).toHaveTextContent('Update 61');
+    expect(cards().at(-1)!).toHaveTextContent('Update 61');
     expect(pane().scrollTop).toBe(250);
     fireEvent.click(screen.getByRole('button', { name: 'New updates' }));
     await screen.findByText('Update 62');
-    expect(pane().scrollTop).toBe(0);
+    expect(pane().scrollTop).toBe(1000);
     fireEvent.change(input(), { target: { value: 'An unfinished update' } });
     updates.push(update(63));
     await tick();
@@ -177,33 +198,33 @@ describe('NewsFeedPage', () => {
     const stalePoll = deferred<FeedPage>();
     vi.mocked(api.newsFeed.read).mockReturnValueOnce(stalePoll.promise);
     await tick();
-    fireEvent.click(screen.getByRole('button', { name: 'Older' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByText('Update 40');
     await act(async () => {
       stalePoll.resolve(page([...updates, update(61)]));
     });
-    expect(cards()[0]).toHaveTextContent('Update 40');
+    expect(cards().at(-1)!).toHaveTextContent('Update 40');
     const staleHistory = deferred<FeedPage>();
     vi.mocked(api.newsFeed.read).mockReturnValueOnce(staleHistory.promise);
-    fireEvent.click(screen.getByRole('button', { name: 'Older' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     fireEvent.click(screen.getByRole('button', { name: 'Back to latest' }));
     await screen.findByText('Update 60');
     await act(async () => {
-      staleHistory.resolve(page(updates, 21));
+      staleHistory.resolve(page(updates, 61, 40));
     });
-    expect(cards()[0]).toHaveTextContent('Update 60');
+    expect(cards().at(-1)!).toHaveTextContent('Update 60');
   });
 
   it('never rolls a latest snapshot backward', async () => {
     await renderFeed();
     updates.push(update(61));
     await tick();
-    expect(cards()[0]).toHaveTextContent('Update 61');
+    expect(cards().at(-1)!).toHaveTextContent('Update 61');
     vi.mocked(api.newsFeed.read).mockResolvedValueOnce(
       page(updates.slice(0, 60)),
     );
     await tick();
-    expect(cards()[0]).toHaveTextContent('Update 61');
+    expect(cards().at(-1)!).toHaveTextContent('Update 61');
   });
 
   it('pauses after three failed refreshes, preserves updates, and resumes on Retry', async () => {
@@ -225,8 +246,8 @@ describe('NewsFeedPage', () => {
     const attempts = vi.mocked(api.newsFeed.read).mock.calls.length;
     await tick(12_000);
     expect(api.newsFeed.read).toHaveBeenCalledTimes(attempts);
-    vi.mocked(api.newsFeed.read).mockImplementation(async (before) =>
-      page(updates, before),
+    vi.mocked(api.newsFeed.read).mockImplementation(async (before, offset) =>
+      page(updates, before, offset),
     );
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -240,16 +261,17 @@ describe('NewsFeedPage', () => {
   it('retains the page when a history read fails and retries the same bound', async () => {
     await renderFeed();
     vi.mocked(api.newsFeed.read).mockRejectedValueOnce(new Error('Offline'));
-    fireEvent.click(screen.getByRole('button', { name: 'Older' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByRole('button', { name: 'Retry page' });
-    expect(cards()[0]).toHaveTextContent('Update 60');
+    expect(cards().at(-1)!).toHaveTextContent('Update 60');
     fireEvent.click(screen.getByRole('button', { name: 'Retry page' }));
     await screen.findByText('Update 40');
-    expect(api.newsFeed.read).toHaveBeenLastCalledWith(41);
+    expect(api.newsFeed.read).toHaveBeenLastCalledWith(61, 20);
   });
 
   it('requires a handoff target and publishes the normalized payload with a UUID', async () => {
     await renderFeed();
+    fireEvent.click(screen.getByText('Post details'));
     fireEvent.change(screen.getByLabelText('Update type'), {
       target: { value: 'handoff' },
     });
@@ -292,6 +314,7 @@ describe('NewsFeedPage', () => {
     await waitFor(() => expect(api.newsFeed.post).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(post()).toBeEnabled());
     expect(vi.mocked(api.newsFeed.post).mock.calls[1][0]).toEqual(first);
+    fireEvent.click(screen.getByText('Post details'));
     fireEvent.change(screen.getByLabelText('Project (optional)'), {
       target: { value: 'Another project' },
     });
@@ -321,7 +344,7 @@ describe('NewsFeedPage', () => {
 
   it('returns to latest after publishing from history and includes intervening agent updates', async () => {
     await renderFeed();
-    fireEvent.click(screen.getByRole('button', { name: 'Older' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByText('Update 40');
     const pending = deferred<NewsFeedUpdate>();
     vi.mocked(api.newsFeed.post).mockReturnValueOnce(pending.promise);
@@ -338,7 +361,7 @@ describe('NewsFeedPage', () => {
     });
     await screen.findByText('My update');
     expect(screen.getByText('An intervening agent update')).toBeInTheDocument();
-    expect(screen.getByText('Latest updates')).toBeInTheDocument();
+    expect(screen.getByText('Showing 1–20 of 62')).toBeInTheDocument();
     expect(cards()).toHaveLength(20);
     expect(pane()).toHaveFocus();
   });
@@ -367,7 +390,7 @@ describe('NewsFeedPage', () => {
     });
     await tick();
     expect(screen.getByRole('alert')).toHaveTextContent('invalid page');
-    expect(cards()[0]).toHaveTextContent('Update 60');
+    expect(cards().at(-1)!).toHaveTextContent('Update 60');
   });
 
   it('shows an empty feed and recovers from an initial read failure', async () => {
@@ -377,7 +400,8 @@ describe('NewsFeedPage', () => {
     await screen.findByRole('alert');
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await screen.findByText('No updates yet. Share what you’re working on.');
-    expect(screen.getByRole('button', { name: 'Older' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Newer' })).toBeDisabled();
+    expect(
+      screen.queryByRole('navigation', { name: 'Pagination' }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -64,6 +64,9 @@ def test_news_feed_rest_rejects_invalid_posts(client, payload):
         "limit=2.0",
         "before_id=1&after_id=0",
         "offset=1",
+        "offset=-1",
+        "offset=true",
+        "offset=0&after_id=0",
     ],
 )
 def test_news_feed_rest_rejects_invalid_queries(client, query):
@@ -83,3 +86,18 @@ def test_news_feed_rest_history_and_busy_response(client, monkeypatch):
     response = client.post("/api/news-feed", json={"body": "Later"})
     assert response.status_code == 503
     assert response.json()["detail"] == "Please retry"
+
+
+def test_news_feed_rest_numbered_page_metadata(client):
+    updates = [
+        client.post("/api/news-feed", json={"body": f"Update {index}"}).json()
+        for index in range(25)
+    ]
+    latest = client.get("/api/news-feed?offset=0").json()
+    assert latest["total"] == 25
+    assert len(latest["items"]) == 20
+    bound = updates[-1]["id"] + 1
+    older = client.get(f"/api/news-feed?before_id={bound}&offset=20").json()
+    assert older["total"] == 25
+    assert older["items"] == list(reversed(updates[:5]))
+    assert older["has_more"] is False

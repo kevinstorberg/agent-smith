@@ -6,25 +6,32 @@ import {
   useState,
 } from 'react';
 import { api, type NewsFeedPage } from '../api';
+import { NEWS_FEED_PAGE_SIZE } from '../constants';
 import { usePolling } from './usePolling';
 import { usePageLifetime } from './usePageLifetime';
 
 interface FeedView {
   page: NewsFeedPage | null;
-  bounds: number[];
+  beforeId: number;
   index: number;
   mode: 'latest' | 'history';
 }
 
 interface HistoryRequest {
-  bounds: number[];
+  beforeId: number;
   index: number;
 }
 
-function validatePage(page: NewsFeedPage, beforeId?: number): void {
+function validatePage(page: NewsFeedPage, beforeId?: number, offset = 0): void {
+  const hasMore = offset + NEWS_FEED_PAGE_SIZE < page.total;
   if (
     !Array.isArray(page.items) ||
-    page.items.length > 20 ||
+    page.items.length > NEWS_FEED_PAGE_SIZE ||
+    !Number.isSafeInteger(page.total) ||
+    page.total < 0 ||
+    page.items.length !==
+      Math.min(NEWS_FEED_PAGE_SIZE, Math.max(0, page.total - offset)) ||
+    page.has_more !== hasMore ||
     typeof page.has_more !== 'boolean' ||
     page.items.some(
       (item, index) =>
@@ -44,11 +51,11 @@ function validatePage(page: NewsFeedPage, beforeId?: number): void {
   }
 }
 
-export function useNewsFeed(followLatest: boolean) {
+export function useNewsFeed(followLatest: () => boolean) {
   const isMounted = usePageLifetime();
   const [view, setView] = useState<FeedView>({
     page: null,
-    bounds: [],
+    beforeId: 1,
     index: 0,
     mode: 'latest',
   });
@@ -82,7 +89,7 @@ export function useNewsFeed(followLatest: boolean) {
     (page: NewsFeedPage) => {
       commitView({
         page,
-        bounds: [page.next_after_id + 1],
+        beforeId: page.next_after_id + 1,
         index: 0,
         mode: 'latest',
       });
@@ -116,7 +123,7 @@ export function useNewsFeed(followLatest: boolean) {
           show ||
           !currentView.current.page ||
           (currentView.current.mode === 'latest' &&
-            follow.current &&
+            follow.current() &&
             !historyInFlight.current)
         ) {
           showSnapshot(page);
@@ -165,11 +172,12 @@ export function useNewsFeed(followLatest: boolean) {
       setNavigating(true);
       setHistoryError(null);
       failedHistory.current = target;
-      const beforeId = target.bounds[target.index];
+      const { beforeId } = target;
+      const offset = target.index * NEWS_FEED_PAGE_SIZE;
       try {
-        const page = await api.newsFeed.read(beforeId);
+        const page = await api.newsFeed.read(beforeId, offset);
         if (!isMounted() || request !== navigationRequest.current) return false;
-        validatePage(page, beforeId);
+        validatePage(page, beforeId, offset);
         commitView({ ...target, page, mode: 'history' });
         failedHistory.current = null;
         return true;
@@ -190,27 +198,22 @@ export function useNewsFeed(followLatest: boolean) {
     [commitView, isMounted],
   );
 
-  async function older() {
+  async function goToPage(offset: number) {
     const current = currentView.current;
     if (
       historyInFlight.current ||
-      !current.page?.has_more ||
-      current.page.next_before_id === null
+      !current.page ||
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      offset >= current.page.total ||
+      offset % NEWS_FEED_PAGE_SIZE !== 0 ||
+      offset === current.index * NEWS_FEED_PAGE_SIZE
     )
       return false;
     return loadHistory({
-      bounds: [
-        ...current.bounds.slice(0, current.index + 1),
-        current.page.next_before_id,
-      ],
-      index: current.index + 1,
+      beforeId: current.beforeId,
+      index: offset / NEWS_FEED_PAGE_SIZE,
     });
-  }
-
-  async function newer() {
-    const current = currentView.current;
-    if (historyInFlight.current || current.index === 0) return false;
-    return loadHistory({ bounds: current.bounds, index: current.index - 1 });
   }
 
   async function backToLatest() {
@@ -242,15 +245,14 @@ export function useNewsFeed(followLatest: boolean) {
     page: view.page,
     pageNumber: view.index + 1,
     browsingHistory: view.mode === 'history',
-    hasNew: latestId > (view.bounds[0] ?? 1) - 1,
+    hasNew: latestId > view.beforeId - 1,
     refreshing,
     navigating,
     refreshError,
     historyError,
     paused: failures >= 3,
     lastUpdated,
-    older,
-    newer,
+    goToPage,
     backToLatest,
     retry: () => refresh({ force: true }),
     retryHistory: () =>

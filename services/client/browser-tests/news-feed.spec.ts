@@ -39,16 +39,18 @@ function feedPage(rows: NewsFeedUpdate[], url: URL): NewsFeedPage {
   ).toBe(false);
   const before = url.searchParams.get('before_id');
   const limit = Number(url.searchParams.get('limit') || 20);
+  const offset = Number(url.searchParams.get('offset') || 0);
   expect(limit).toBe(20);
   const eligible = rows
     .filter((row) => before === null || row.id < Number(before))
     .sort((left, right) => right.id - left.id);
-  const items = eligible.slice(0, limit);
+  const items = eligible.slice(offset, offset + limit);
   return {
     items,
+    total: eligible.length,
     next_after_id: items[0]?.id ?? 0,
     next_before_id: items.at(-1)?.id ?? null,
-    has_more: eligible.length > limit,
+    has_more: eligible.length > offset + limit,
   };
 }
 
@@ -59,7 +61,7 @@ function region(page: Page): Locator {
 async function expectIds(feed: Locator, newest: number, oldest: number) {
   const expected = Array.from(
     { length: newest - oldest + 1 },
-    (_, index) => newest - index,
+    (_, index) => oldest + index,
   );
   await expect
     .poll(async () =>
@@ -110,8 +112,33 @@ for (const count of [0, 1, 45]) {
         Math.min(count, 20),
       );
       await expect(page.getByRole('status')).toContainText('Live updates');
+      const [timeline, composer] = await Promise.all([
+        region(page).boundingBox(),
+        page.getByRole('form', { name: 'Post an update' }).boundingBox(),
+      ]);
+      expect(composer!.y).toBeGreaterThanOrEqual(
+        timeline!.y + timeline!.height,
+      );
+      await expect(
+        page.getByRole('complementary', { name: 'Chat rooms' }),
+      ).toHaveCount(0);
       if (count) {
-        const first = region(page).locator('article').first();
+        await expect(
+          page.getByText(`Showing 1–${Math.min(count, 20)} of ${count}`, {
+            exact: true,
+          }),
+        ).toBeVisible();
+        await expect
+          .poll(() =>
+            region(page).evaluate(
+              (element) =>
+                element.scrollHeight - element.scrollTop - element.clientHeight,
+            ),
+          )
+          .toBeLessThanOrEqual(1);
+      }
+      if (count) {
+        const first = region(page).locator('article').last();
         await expect(first).toContainText(rows.at(-1)!.project);
         await expect(first).toContainText(rows.at(-1)!.handoff_to);
         await expect(first.locator('time')).toHaveAttribute(
@@ -126,6 +153,7 @@ for (const count of [0, 1, 45]) {
       await expectControlReachable(
         page.getByRole('textbox', { name: 'Update', exact: true }),
       );
+      await page.getByText('Post details', { exact: true }).click();
       await expectControlReachable(
         page.getByRole('combobox', { name: 'Update type', exact: true }),
       );
@@ -135,9 +163,10 @@ for (const count of [0, 1, 45]) {
       await expectControlReachable(
         page.getByRole('button', { name: 'Post update', exact: true }),
       );
+      await page.getByText('Post details', { exact: true }).click();
       if (count > 20) {
         await expectControlReachable(
-          page.getByRole('button', { name: 'Older', exact: true }),
+          page.getByRole('button', { name: 'Next', exact: true }),
         );
       }
       await expectDocumentContained(page);
@@ -170,7 +199,17 @@ test('News Feed keeps history pinned through arrivals and reaches every interven
   fixtureAPI.get(endpoint, ({ url }: APIRequest) => feedPage(rows, url));
   await page.goto('/news-feed');
   await expectIds(region(page), 45, 26);
-  await page.getByRole('button', { name: 'Older', exact: true }).click();
+  if ([1440, 390].includes(page.viewportSize()!.width))
+    await test.info().attach('news-feed-chat-layout.png', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    });
+  await page.getByRole('button', { name: '3', exact: true }).click();
+  await expectIds(region(page), 5, 1);
+  await expect(
+    page.getByText('Showing 41–45 of 45', { exact: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: '2', exact: true }).click();
   await expectIds(region(page), 25, 6);
   await expect(
     page.getByRole('button', { name: 'Back to latest', exact: true }),
@@ -181,7 +220,7 @@ test('News Feed keeps history pinned through arrivals and reaches every interven
   rows = updates(80);
   await poll(page);
   await expectIds(region(page), 25, 6);
-  await page.getByRole('button', { name: 'Newer', exact: true }).click();
+  await page.getByRole('button', { name: 'Previous', exact: true }).click();
   await expectIds(region(page), 45, 26);
   const latest = page.getByRole('button', {
     name: 'Back to latest',
@@ -190,18 +229,18 @@ test('News Feed keeps history pinned through arrivals and reaches every interven
   await expectControlReachable(latest);
   await latest.click();
   await expectIds(region(page), 80, 61);
-  await page.getByRole('button', { name: 'Older', exact: true }).click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expectIds(region(page), 60, 41);
-  await page.getByRole('button', { name: 'Older', exact: true }).click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expectIds(region(page), 40, 21);
-  await page.getByRole('button', { name: 'Older', exact: true }).click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expectIds(region(page), 20, 1);
   await expect(
-    page.getByRole('button', { name: 'Older', exact: true }),
+    page.getByRole('button', { name: 'Next', exact: true }),
   ).toBeDisabled();
 });
 
-test('News Feed follows the top and buffers arrivals while reading or composing', async ({
+test('News Feed follows the bottom and buffers arrivals while reading or composing', async ({
   page,
   fixtureAPI,
 }) => {
@@ -228,8 +267,13 @@ test('News Feed follows the top and buffers arrivals while reading or composing'
   await page.getByRole('button', { name: 'New updates', exact: true }).click();
   await expectIds(region(page), 27, 8);
   await expect
-    .poll(() => region(page).evaluate((element) => element.scrollTop))
-    .toBe(0);
+    .poll(() =>
+      region(page).evaluate(
+        (element) =>
+          element.scrollHeight - element.scrollTop - element.clientHeight,
+      ),
+    )
+    .toBeLessThanOrEqual(1);
   const draft = page.getByRole('textbox', { name: 'Update', exact: true });
   await draft.fill('Draft discovery with an unresolved owner.');
   rows = updates(28);
@@ -260,7 +304,7 @@ test('A delayed live snapshot cannot replace a selected history page', async ({
   await expectIds(region(page), 45, 26);
   await page.clock.runFor(3_500);
   await expect.poll(() => latestReads).toBe(2);
-  await page.getByRole('button', { name: 'Older', exact: true }).click();
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
   await expectIds(region(page), 25, 6);
   const response = page.waitForResponse(
     (result) =>
@@ -309,6 +353,7 @@ test('News Feed retries an uncertain handoff with the same request ID and preser
   );
   await page.goto('/news-feed');
   await expectIds(region(page), 1, 1);
+  await page.getByText('Post details', { exact: true }).click();
   const kind = page.getByRole('combobox', { name: 'Update type', exact: true });
   await kind.selectOption('handoff');
   const draft = page.getByRole('textbox', { name: 'Update', exact: true });

@@ -81,6 +81,30 @@ def test_news_feed_replay_compares_normalized_content_and_author():
         service.post_user_update(original)
 
 
+def test_news_feed_numbered_pages_count_rows_and_pin_history():
+    assert service.read_feed({"offset": 0})["total"] == 0
+    updates = [
+        service.post_user_update({"body": f"Update {index}"}) for index in range(45)
+    ]
+    latest = service.read_feed({"offset": 0})
+    assert latest["total"] == 45
+    assert latest["items"] == list(reversed(updates[-20:]))
+    bound = latest["next_after_id"] + 1
+    service.post_user_update({"body": "Later arrival"})
+    for offset, expected in (
+        (0, updates[25:]),
+        (20, updates[5:25]),
+        (40, updates[:5]),
+        (60, []),
+    ):
+        page = service.read_feed({"before_id": bound, "offset": offset})
+        assert page["total"] == 45
+        assert page["items"] == list(reversed(expected))
+        assert page["has_more"] is (offset < 40)
+    assert service.read_feed({"offset": 0})["total"] == 46
+    assert "total" not in service.read_feed({"after_id": 0})
+
+
 @pytest.mark.parametrize(
     "changes",
     [
@@ -119,6 +143,11 @@ def test_news_feed_rejects_bad_updates(changes):
         {"limit": 101},
         {"limit": True},
         {"unknown": 1},
+        {"offset": -1},
+        {"offset": True},
+        {"offset": "0"},
+        {"offset": 1},
+        {"offset": 0, "after_id": 0},
     ],
 )
 def test_news_feed_rejects_bad_reads(query):
