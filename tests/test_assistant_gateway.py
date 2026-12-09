@@ -324,3 +324,33 @@ async def test_bootstrap_uses_actual_mcp_list_result_envelope_and_keeps_aliases(
     tool = next(tool for tool in create if tool.source.key == "1")
     with pytest.raises(ValueError, match="changed"):
         await gateway.invoke(tool, {"title": "must not run"})
+
+
+def test_provider_usage_metadata_survives_history_serialization():
+    from langchain_core.messages import messages_from_dict, messages_to_dict
+
+    message = AIMessage(
+        content="Reply",
+        usage_metadata={
+            "input_tokens": 10,
+            "output_tokens": 5,
+            "total_tokens": 15,
+            "input_token_details": {"cache_read": 3},
+            "output_token_details": {"reasoning": 2},
+        },
+        response_metadata={
+            "token_usage": {
+                "prompt_tokens": 10,
+                "completion_tokens": 5,
+                "total_tokens": 15,
+            }
+        },
+    )
+    restored = messages_from_dict(sanitize(messages_to_dict([message])))[0]
+    assert restored.usage_metadata == message.usage_metadata
+    assert restored.response_metadata == message.response_metadata
+    assert sanitize(
+        {"nextPageToken": "opaque-page-cursor", "continuation_token": "opaque-next"}
+    ) == {"nextPageToken": "opaque-page-cursor", "continuation_token": "opaque-next"}
+    for key in ("access_token", "refresh_token", "AWS_SESSION_TOKEN", "GITHUB_TOKEN"):
+        assert sanitize({key: "private-value"})[key] == "[redacted]"

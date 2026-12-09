@@ -9,6 +9,17 @@ _REFERENCE = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
 _SECRET_KEY = re.compile(
     r"token|secret|password|api.?key|authorization|cookie|credential", re.I
 )
+_PUBLIC_TOKEN_FIELD = re.compile(
+    r"(?:input|output|total|prompt|completion|max|reasoning|cached|cache_read|cache_creation|audio)_tokens(?:_details)?"
+    r"|(?:input|output)_token_details|token_usage|token_count|max_token_count"
+    r"|(?:input|output|total|prompt|generation)_token_count"
+    r"|(?:next_|previous_|prev_)?(?:page|continuation|cursor|pagination)_token"
+)
+
+
+def _sensitive_key(key):
+    normalized = re.sub(r"(?<=[a-z])(?=[A-Z])", "_", key).casefold()
+    return _SECRET_KEY.search(key) and not _PUBLIC_TOKEN_FIELD.fullmatch(normalized)
 
 
 def sanitize(value):
@@ -20,7 +31,7 @@ def sanitize(value):
                 for field, child in item.items()
                 if field not in ("default", "examples", "enum", "const")
             }
-            if _SECRET_KEY.search(key)
+            if _sensitive_key(key)
             and isinstance(item, dict)
             and set(item) & {"type", "$ref", "anyOf", "oneOf"}
             else item
@@ -29,7 +40,7 @@ def sanitize(value):
         return {
             key: (
                 "[redacted]"
-                if _SECRET_KEY.search(key)
+                if _sensitive_key(key)
                 and item
                 and not (
                     isinstance(item, dict)
