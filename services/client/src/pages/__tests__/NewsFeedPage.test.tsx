@@ -157,6 +157,31 @@ describe('NewsFeedPage', () => {
     expect(input()).toHaveValue('My unsent draft');
   });
 
+  it('follows matching live updates while ignoring other project arrivals', async () => {
+    updates = updates.map((item) => ({
+      ...item,
+      project: item.id % 2 ? 'target' : 'other',
+    }));
+    await renderFeed();
+    await filterBy('target');
+    updates.push(update(61, { project: 'other' }));
+    await tick();
+    expect(screen.getByText('Showing 1–20 of 30')).toBeVisible();
+    expect(cards().at(-1)!).toHaveTextContent('Update 59');
+    expect(
+      screen.queryByRole('button', { name: 'New updates' }),
+    ).not.toBeInTheDocument();
+    updates.push(update(62, { project: 'target' }));
+    await tick();
+    expect(screen.getByText('Showing 1–20 of 31')).toBeVisible();
+    expect(cards().at(-1)!).toHaveTextContent('Update 62');
+    expect(cards()).toHaveLength(20);
+    expect(
+      screen.queryByRole('button', { name: 'New updates' }),
+    ).not.toBeInTheDocument();
+    expect(api.newsFeed.read).toHaveBeenLastCalledWith({ project: 'target' });
+  });
+
   it('resets history and newest-ID guards when switching to a lower-ID project', async () => {
     updates = updates.map((item) => ({
       ...item,
