@@ -6,15 +6,21 @@ import App from '../App';
 
 // Mock all page components as stubs
 vi.mock('../pages/HarnessIndexPage', () => ({
-  HarnessIndexPage: ({ type }: { type: string }) => <div data-testid="harness-index">HarnessIndex:{type}</div>,
+  HarnessIndexPage: ({ type }: { type: string }) => (
+    <div data-testid="harness-index">HarnessIndex:{type}</div>
+  ),
 }));
 
 vi.mock('../pages/HarnessDetailPage', () => ({
-  HarnessDetailPage: () => <div data-testid="harness-detail">HarnessDetail</div>,
+  HarnessDetailPage: () => (
+    <div data-testid="harness-detail">HarnessDetail</div>
+  ),
 }));
 
 vi.mock('../pages/HarnessCreatePage', () => ({
-  HarnessCreatePage: () => <div data-testid="harness-create">HarnessCreate</div>,
+  HarnessCreatePage: () => (
+    <div data-testid="harness-create">HarnessCreate</div>
+  ),
 }));
 
 vi.mock('../pages/MemoryPage', () => ({
@@ -22,23 +28,33 @@ vi.mock('../pages/MemoryPage', () => ({
 }));
 
 vi.mock('../pages/ActionItemsIndexPage', () => ({
-  ActionItemsIndexPage: () => <div data-testid="action-items-page">ActionItemsPage</div>,
+  ActionItemsIndexPage: () => (
+    <div data-testid="action-items-page">ActionItemsPage</div>
+  ),
 }));
 
 vi.mock('../pages/MeetingsIndexPage', () => ({
-  MeetingsIndexPage: () => <div data-testid="meetings-index">MeetingsIndex</div>,
+  MeetingsIndexPage: () => (
+    <div data-testid="meetings-index">MeetingsIndex</div>
+  ),
 }));
 
 vi.mock('../pages/MeetingDetailPage', () => ({
-  MeetingDetailPage: () => <div data-testid="meeting-detail">MeetingDetail</div>,
+  MeetingDetailPage: () => (
+    <div data-testid="meeting-detail">MeetingDetail</div>
+  ),
 }));
 
 vi.mock('../pages/ProfileDetailPage', () => ({
-  ProfileDetailPage: () => <div data-testid="profile-detail">ProfileDetail</div>,
+  ProfileDetailPage: () => (
+    <div data-testid="profile-detail">ProfileDetail</div>
+  ),
 }));
 
 vi.mock('../pages/ProfilesIndexPage', () => ({
-  ProfilesIndexPage: () => <div data-testid="profiles-index">ProfilesIndex</div>,
+  ProfilesIndexPage: () => (
+    <div data-testid="profiles-index">ProfilesIndex</div>
+  ),
 }));
 
 vi.mock('../pages/EvalsPage', () => ({
@@ -62,11 +78,17 @@ vi.mock('../pages/EvalSuitesPage', () => ({
 }));
 
 vi.mock('../pages/EvalSuiteDetailPage', () => ({
-  EvalSuiteDetailPage: () => <div data-testid="eval-suite-detail">EvalSuiteDetail</div>,
+  EvalSuiteDetailPage: () => (
+    <div data-testid="eval-suite-detail">EvalSuiteDetail</div>
+  ),
 }));
 
 vi.mock('../pages/ChatPage', () => ({
   ChatPage: () => <div data-testid="chat-page">ChatPage</div>,
+}));
+
+vi.mock('../pages/NewsFeedPage', () => ({
+  NewsFeedPage: () => <div data-testid="news-feed-page">NewsFeedPage</div>,
 }));
 
 vi.mock('../components/Sidebar', () => ({
@@ -74,12 +96,20 @@ vi.mock('../components/Sidebar', () => ({
 }));
 
 vi.mock('../components/NotificationBar', () => ({
-  NotificationBar: () => <div data-testid="notification-bar">NotificationBar</div>,
+  NotificationBar: () => (
+    <div data-testid="notification-bar">NotificationBar</div>
+  ),
 }));
 
 function LocationProbe() {
   const location = useLocation();
-  return <output data-testid="location">{location.pathname}{location.search}{location.hash}</output>;
+  return (
+    <output data-testid="location">
+      {location.pathname}
+      {location.search}
+      {location.hash}
+    </output>
+  );
 }
 
 function renderApp(initialEntries: string[]) {
@@ -92,15 +122,26 @@ function renderApp(initialEntries: string[]) {
 }
 
 describe('App', () => {
-  it.each(['/missing', '/settings/unknown?tab=anything#section'])('provides a working recovery link for %s', async path => {
-    renderApp([path]);
-    expect(screen.getByRole('heading', { name: 'Page not found' })).toBeVisible();
-    expect(screen.getByTestId('sidebar')).toBeVisible();
-    fireEvent.click(screen.getByRole('link', { name: 'Open action items' }));
-    await screen.findByTestId('action-items-page');
-    expect(screen.queryByRole('heading', { name: 'Page not found' })).not.toBeInTheDocument();
-    expect(screen.getByTestId('location')).toHaveTextContent('/action-items');
+  it('routes the persistent news feed', () => {
+    renderApp(['/news-feed']);
+    expect(screen.getByTestId('news-feed-page')).toBeInTheDocument();
   });
+  it.each(['/missing', '/settings/unknown?tab=anything#section'])(
+    'provides a working recovery link for %s',
+    async (path) => {
+      renderApp([path]);
+      expect(
+        screen.getByRole('heading', { name: 'Page not found' }),
+      ).toBeVisible();
+      expect(screen.getByTestId('sidebar')).toBeVisible();
+      fireEvent.click(screen.getByRole('link', { name: 'Open action items' }));
+      await screen.findByTestId('action-items-page');
+      expect(
+        screen.queryByRole('heading', { name: 'Page not found' }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId('location')).toHaveTextContent('/action-items');
+    },
+  );
 
   it('renders sidebar and notification bar', () => {
     renderApp(['/harness/rules']);
@@ -171,7 +212,11 @@ describe('App', () => {
 
   it('redirects an old meeting profile link while preserving query and hash', async () => {
     renderApp(['/meetings/profiles/profile-id?from=meeting#claim-1']);
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/profiles/profile-id?from=meeting#claim-1'));
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent(
+        '/profiles/profile-id?from=meeting#claim-1',
+      ),
+    );
     expect(screen.getByTestId('profile-detail')).toBeInTheDocument();
   });
 

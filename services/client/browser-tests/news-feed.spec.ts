@@ -1,0 +1,384 @@
+import type { Locator, Page } from '@playwright/test';
+import type { NewsFeedInput, NewsFeedPage, NewsFeedUpdate } from '../src/api';
+import { test, expect, type APIRequest } from './fixtures';
+import {
+  expectControlReachable,
+  expectControlsUnclipped,
+  expectDocumentContained,
+  expectMainContained,
+} from './geometry';
+
+const endpoint = '/api/news-feed';
+const timestamp = '2026-12-08T15:30:00Z';
+
+function update(
+  id: number,
+  overrides: Partial<NewsFeedUpdate> = {},
+): NewsFeedUpdate {
+  return {
+    id,
+    author: id % 2 ? 'codex' : 'claude',
+    body: `Update ${id}: Investigating the shared release and recording the next step.`,
+    kind: 'progress',
+    project: 'agent-smith',
+    handoff_to: '',
+    request_id: `00000000-0000-4000-8000-${String(id).padStart(12, '0')}`,
+    created_at: timestamp,
+    ...overrides,
+  };
+}
+
+function updates(count: number): NewsFeedUpdate[] {
+  return Array.from({ length: count }, (_, index) => update(index + 1));
+}
+
+function feedPage(rows: NewsFeedUpdate[], url: URL): NewsFeedPage {
+  expect(
+    url.searchParams.has('after_id'),
+    'The browser polls bounded latest snapshots',
+  ).toBe(false);
+  const before = url.searchParams.get('before_id');
+  const limit = Number(url.searchParams.get('limit') || 20);
+  expect(limit).toBe(20);
+  const eligible = rows
+    .filter((row) => before === null || row.id < Number(before))
+    .sort((left, right) => right.id - left.id);
+  const items = eligible.slice(0, limit);
+  return {
+    items,
+    next_after_id: items[0]?.id ?? 0,
+    next_before_id: items.at(-1)?.id ?? null,
+    has_more: eligible.length > limit,
+  };
+}
+
+function region(page: Page): Locator {
+  return page.getByRole('region', { name: 'News feed updates', exact: true });
+}
+
+async function expectIds(feed: Locator, newest: number, oldest: number) {
+  const expected = Array.from(
+    { length: newest - oldest + 1 },
+    (_, index) => newest - index,
+  );
+  await expect
+    .poll(async () =>
+      (await feed.locator('article').allTextContents()).map((text) =>
+        Number(text.match(/Update (\d+):/)?.[1]),
+      ),
+    )
+    .toEqual(expected);
+}
+
+async function poll(page: Page) {
+  const response = page.waitForResponse(
+    (result) =>
+      new URL(result.url()).pathname === endpoint &&
+      result.request().method() === 'GET',
+  );
+  await page.clock.runFor(3_500);
+  expect(await (await response).finished()).toBeNull();
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-08T16:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-12-08T16:00:01Z'));
+});
+
+for (const count of [0, 1, 45]) {
+  for (const height of [900, 500]) {
+    test(`News Feed keeps ${count} updates and long metadata usable at height ${height}`, async ({
+      page,
+      fixtureAPI,
+    }, testInfo) => {
+      await page.setViewportSize({ width: page.viewportSize()!.width, height });
+      const rows = updates(count);
+      if (rows.length) {
+        rows[rows.length - 1] = update(count, {
+          kind: 'handoff',
+          project: 'project_context_'.repeat(15).slice(0, 200),
+          handoff_to: 'recipient_session_'.repeat(13).slice(0, 200),
+          body: `Update ${count}: ${'unbroken_discovery_context_'.repeat(90)}`,
+        });
+      }
+      fixtureAPI.get(endpoint, ({ url }: APIRequest) => feedPage(rows, url));
+      await page.goto('/news-feed');
+      await expect(
+        page.getByRole('heading', { name: 'News Feed', exact: true }),
+      ).toBeVisible();
+      await expect(region(page).locator('article')).toHaveCount(
+        Math.min(count, 20),
+      );
+      await expect(page.getByRole('status')).toContainText('Live updates');
+      if (count) {
+        const first = region(page).locator('article').first();
+        await expect(first).toContainText(rows.at(-1)!.project);
+        await expect(first).toContainText(rows.at(-1)!.handoff_to);
+        await expect(first.locator('time')).toHaveAttribute(
+          'datetime',
+          timestamp,
+        );
+        await expect(first.locator('time')).toContainText('2026');
+        expect(
+          await region(page).evaluate((element) => element.clientHeight),
+        ).toBeGreaterThanOrEqual(120);
+      }
+      await expectControlReachable(
+        page.getByRole('textbox', { name: 'Update', exact: true }),
+      );
+      await expectControlReachable(
+        page.getByRole('combobox', { name: 'Update type', exact: true }),
+      );
+      await expectControlReachable(
+        page.getByRole('textbox', { name: 'Project (optional)', exact: true }),
+      );
+      await expectControlReachable(
+        page.getByRole('button', { name: 'Post update', exact: true }),
+      );
+      if (count > 20) {
+        await expectControlReachable(
+          page.getByRole('button', { name: 'Older', exact: true }),
+        );
+      }
+      await expectDocumentContained(page);
+      await expectMainContained(page);
+      await expectControlsUnclipped(page);
+      const width = page.viewportSize()!.width;
+      if (
+        count === 45 &&
+        ((width === 1440 && height === 900) ||
+          (width === 390 && height === 500))
+      ) {
+        await page.locator('#main-content').evaluate((element) => {
+          element.scrollTop = 0;
+        });
+        if (width === 390) await region(page).scrollIntoViewIfNeeded();
+        await testInfo.attach('news-feed.png', {
+          body: await page.screenshot(),
+          contentType: 'image/png',
+        });
+      }
+    });
+  }
+}
+
+test('News Feed keeps history pinned through arrivals and reaches every intervening update', async ({
+  page,
+  fixtureAPI,
+}) => {
+  let rows = updates(45);
+  fixtureAPI.get(endpoint, ({ url }: APIRequest) => feedPage(rows, url));
+  await page.goto('/news-feed');
+  await expectIds(region(page), 45, 26);
+  await page.getByRole('button', { name: 'Older', exact: true }).click();
+  await expectIds(region(page), 25, 6);
+  await expect(
+    page.getByRole('button', { name: 'Back to latest', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'New updates', exact: true }),
+  ).toHaveCount(0);
+  rows = updates(80);
+  await poll(page);
+  await expectIds(region(page), 25, 6);
+  await page.getByRole('button', { name: 'Newer', exact: true }).click();
+  await expectIds(region(page), 45, 26);
+  const latest = page.getByRole('button', {
+    name: 'Back to latest',
+    exact: true,
+  });
+  await expectControlReachable(latest);
+  await latest.click();
+  await expectIds(region(page), 80, 61);
+  await page.getByRole('button', { name: 'Older', exact: true }).click();
+  await expectIds(region(page), 60, 41);
+  await page.getByRole('button', { name: 'Older', exact: true }).click();
+  await expectIds(region(page), 40, 21);
+  await page.getByRole('button', { name: 'Older', exact: true }).click();
+  await expectIds(region(page), 20, 1);
+  await expect(
+    page.getByRole('button', { name: 'Older', exact: true }),
+  ).toBeDisabled();
+});
+
+test('News Feed follows the top and buffers arrivals while reading or composing', async ({
+  page,
+  fixtureAPI,
+}) => {
+  let rows = updates(25);
+  fixtureAPI.get(endpoint, ({ url }: APIRequest) => feedPage(rows, url));
+  await page.goto('/news-feed');
+  await expectIds(region(page), 25, 6);
+  rows = updates(26);
+  await poll(page);
+  await expectIds(region(page), 26, 7);
+  await region(page).evaluate((element) => {
+    element.scrollTop = 180;
+  });
+  await expect
+    .poll(() => region(page).evaluate((element) => element.scrollTop))
+    .toBeGreaterThan(0);
+  const scrollTop = await region(page).evaluate((element) => element.scrollTop);
+  rows = updates(27);
+  await poll(page);
+  await expectIds(region(page), 26, 7);
+  expect(await region(page).evaluate((element) => element.scrollTop)).toBe(
+    scrollTop,
+  );
+  await page.getByRole('button', { name: 'New updates', exact: true }).click();
+  await expectIds(region(page), 27, 8);
+  await expect
+    .poll(() => region(page).evaluate((element) => element.scrollTop))
+    .toBe(0);
+  const draft = page.getByRole('textbox', { name: 'Update', exact: true });
+  await draft.fill('Draft discovery with an unresolved owner.');
+  rows = updates(28);
+  await poll(page);
+  await expectIds(region(page), 27, 8);
+  await expect(draft).toHaveValue('Draft discovery with an unresolved owner.');
+  await expect(
+    page.getByRole('button', { name: 'New updates', exact: true }),
+  ).toBeVisible();
+});
+
+test('A delayed live snapshot cannot replace a selected history page', async ({
+  page,
+  fixtureAPI,
+}) => {
+  let rows = updates(45);
+  let latestReads = 0;
+  let releaseSnapshot!: (response: NewsFeedPage) => void;
+  const pending = new Promise<NewsFeedPage>((resolve) => {
+    releaseSnapshot = resolve;
+  });
+  fixtureAPI.get(endpoint, ({ url }: APIRequest) => {
+    if (!url.searchParams.has('before_id') && ++latestReads === 2)
+      return pending;
+    return feedPage(rows, url);
+  });
+  await page.goto('/news-feed');
+  await expectIds(region(page), 45, 26);
+  await page.clock.runFor(3_500);
+  await expect.poll(() => latestReads).toBe(2);
+  await page.getByRole('button', { name: 'Older', exact: true }).click();
+  await expectIds(region(page), 25, 6);
+  const response = page.waitForResponse(
+    (result) =>
+      new URL(result.url()).pathname === endpoint &&
+      !new URL(result.url()).searchParams.has('before_id'),
+  );
+  releaseSnapshot(
+    feedPage(rows, new URL('http://fixture.invalid/api/news-feed')),
+  );
+  expect(await (await response).finished()).toBeNull();
+  await expectIds(region(page), 25, 6);
+  rows = updates(46);
+  await poll(page);
+  await expectIds(region(page), 25, 6);
+  await page
+    .getByRole('button', { name: 'Back to latest', exact: true })
+    .click();
+  await expectIds(region(page), 46, 27);
+});
+
+test('News Feed retries an uncertain handoff with the same request ID and preserves the draft', async ({
+  page,
+  fixtureAPI,
+}) => {
+  let rows = updates(1);
+  const attempts: NewsFeedInput[] = [];
+  let committed: NewsFeedUpdate | undefined;
+  fixtureAPI.get(endpoint, ({ url }: APIRequest) => feedPage(rows, url));
+  const post = ({ request }: APIRequest) => {
+    const input = request.postDataJSON() as NewsFeedInput;
+    attempts.push(input);
+    if (!committed) {
+      committed = update(2, { ...input, author: 'user' });
+      rows = [...rows, committed];
+    }
+    return committed;
+  };
+  fixtureAPI.mock(
+    'POST',
+    endpoint,
+    (request: APIRequest) => {
+      post(request);
+      return { detail: 'The response was interrupted after saving.' };
+    },
+    503,
+  );
+  await page.goto('/news-feed');
+  await expectIds(region(page), 1, 1);
+  const kind = page.getByRole('combobox', { name: 'Update type', exact: true });
+  await kind.selectOption('handoff');
+  const draft = page.getByRole('textbox', { name: 'Update', exact: true });
+  await draft.fill('Please investigate the discovery in the release notes.');
+  const send = page.getByRole('button', { name: 'Post update', exact: true });
+  await expect(send).toBeDisabled();
+  await page
+    .getByRole('textbox', { name: 'Project (optional)', exact: true })
+    .fill('shared-release');
+  const recipient = page.getByRole('textbox', {
+    name: 'Hand off to',
+    exact: true,
+  });
+  await expectControlReachable(recipient);
+  await recipient.fill('codex — release review session');
+  await expectControlReachable(send);
+  await send.click();
+  await expect(page.getByRole('alert')).toContainText('interrupted');
+  await expect(draft).toHaveValue(
+    'Please investigate the discovery in the release notes.',
+  );
+  await expect(recipient).toHaveValue('codex — release review session');
+  expect(attempts).toHaveLength(1);
+  expect(attempts[0].request_id).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+  );
+  fixtureAPI.mock('POST', endpoint, post, 201);
+  await send.click();
+  await expect(draft).toHaveValue('');
+  await expect(
+    region(page).getByText(attempts[0].body, { exact: true }),
+  ).toBeVisible();
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1]).toEqual(attempts[0]);
+  expect(rows).toHaveLength(2);
+  await expect(region(page).locator('article')).toHaveCount(2);
+  await expectDocumentContained(page);
+  await expectMainContained(page);
+});
+
+test('News Feed pauses after three failed polls and recovers only when retried', async ({
+  page,
+  fixtureAPI,
+}) => {
+  const rows = updates(1);
+  fixtureAPI.get(endpoint, ({ url }: APIRequest) => feedPage(rows, url));
+  await page.goto('/news-feed');
+  await expectIds(region(page), 1, 1);
+  let failures = 0;
+  fixtureAPI.get(
+    endpoint,
+    () => {
+      failures += 1;
+      return { detail: 'Feed temporarily unavailable.' };
+    },
+    503,
+  );
+  for (let attempt = 0; attempt < 3; attempt += 1) await poll(page);
+  await expect(page.getByRole('status')).toContainText('Updates paused');
+  await expect(page.getByRole('alert')).toContainText(
+    'Automatic updates paused',
+  );
+  expect(failures).toBe(3);
+  await page.clock.runFor(30_000);
+  expect(failures).toBe(3);
+  await expectIds(region(page), 1, 1);
+  fixtureAPI.get(endpoint, ({ url }: APIRequest) => feedPage(updates(2), url));
+  const retry = page.getByRole('button', { name: 'Retry', exact: true });
+  await expectControlReachable(retry);
+  await retry.click();
+  await expectIds(region(page), 2, 1);
+  await expect(page.getByRole('status')).toContainText('Live updates');
+});
