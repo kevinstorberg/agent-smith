@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from scripts.shared.env import env_prefix
 
 MODEL_ROLES = (
+    "assistant",
     "opinion",
     "opinion_grader",
     "curator",

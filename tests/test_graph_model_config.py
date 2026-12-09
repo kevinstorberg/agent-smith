@@ -475,6 +475,29 @@ def test_speaker_role_uses_its_small_preset_and_shared_credentials():
     assert resolve_model_id("persona", env=shipped) == "us.moonshotai.kimi-k3"
 
 
+def test_assistant_fast_default_preserves_shared_device_auth_and_global_models():
+    shipped = _shipped_env()
+    shipped.update(
+        MODEL_AUTH_MODE="aws_profile",
+        AWS_PROFILE="company-test",
+        AWS_ACCOUNT_ID="111122223333",
+    )
+    shipped.pop("MODEL_API_KEY")
+    assistant = load_model_config("assistant", env=shipped)
+    opinion = load_model_config("opinion", env=shipped)
+    assert assistant.model_id == "openai.gpt-oss-20b-1:0"
+    assert assistant.server_url == opinion.server_url == RUNTIME_US_EAST_1
+    assert (
+        assistant.authentication
+        == opinion.authentication
+        == BedrockProfileAuth("company-test", "111122223333")
+    )
+    assert assistant.max_tokens == opinion.max_tokens == 16384
+    assert dict(assistant.extra_body) == {"reasoning_effort": "low"}
+    assert opinion.extra_body is None
+    assert opinion.model_id == "us.moonshotai.kimi-k3"
+
+
 PROFILE_ENV = {
     "MODEL_AUTH_MODE": "aws_profile",
     "AWS_PROFILE": "test-profile",

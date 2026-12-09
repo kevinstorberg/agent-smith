@@ -4,10 +4,11 @@ import {
   ActionReceiptCard,
   type AssistantAction as Action,
 } from './ActionReceiptCard';
-import { DictationButton } from './DictationButton';
+import { DictationButton, type DictationHandle } from './DictationButton';
 import { MessageCard } from './MessageCard';
 import { TranscriptScroll } from './TranscriptScroll';
 import './assistant.css';
+import { usePageRefresh } from '../context/usePageRefresh';
 
 type Snapshot = {
   id: string;
@@ -49,6 +50,10 @@ function savedConversation(): string {
 }
 
 export function AssistantDock() {
+  const { refreshPage } = usePageRefresh();
+  const completed = useRef<{ conversation: string; ids: Set<string> } | null>(
+    null,
+  );
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [voiceActive, setVoiceActive] = useState(false);
@@ -69,6 +74,7 @@ export function AssistantDock() {
   const request = useRef<{ id: string; body: string } | null>(null);
   const launcher = useRef<HTMLButtonElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const dictation = useRef<DictationHandle>(null);
   const [sentRequest, setSentRequest] = useState<string | null>(null);
   const current = useRef({ conversation, busy });
   const generation = useRef(0);
@@ -78,10 +84,25 @@ export function AssistantDock() {
     current.current = { conversation, busy };
   }, [conversation, busy]);
 
-  const accept = useCallback((value: Snapshot) => {
-    setSnapshot(value);
-    setBusy(value.turn?.status === 'running');
-  }, []);
+  const accept = useCallback(
+    (value: Snapshot, history = false) => {
+      const known =
+        completed.current?.conversation === value.id
+          ? completed.current.ids
+          : null;
+      const ids = new Set(
+        value.actions
+          .filter((action) => action.status === 'completed')
+          .map((action) => action.id),
+      );
+      if ((known || !history) && [...ids].some((id) => !known?.has(id)))
+        refreshPage();
+      completed.current = { conversation: value.id, ids };
+      setSnapshot(value);
+      setBusy(value.turn?.status === 'running');
+    },
+    [refreshPage],
+  );
 
   const refreshTools = useCallback(async (refresh = false) => {
     setToolsLoading(true);
@@ -125,7 +146,7 @@ export function AssistantDock() {
       try {
         const value = await api<Snapshot>('/conversations/' + conversation);
         if (active && version === generation.current && !submitting.current)
-          accept(value);
+          accept(value, true);
       } catch (cause) {
         if (active && version === generation.current)
           setError(
@@ -198,14 +219,13 @@ export function AssistantDock() {
   }
 
   async function send() {
-    const body = draft.trim();
-    if (!body || busy || voiceActive || workingAction || submitting.current)
-      return;
+    if (!draft.trim() || busy || workingAction || submitting.current) return;
     submitting.current = true;
     generation.current += 1;
     setError('');
-    setBusy(true);
     try {
+      const body = (dictation.current?.snapshotAndStop() ?? draft).trim();
+      setBusy(true);
       let id = conversation;
       if (!id) {
         id = (await api<{ id: string }>('/conversations', {})).id;
@@ -225,7 +245,7 @@ export function AssistantDock() {
       });
       accept(value);
       setSentRequest(request.current.id);
-      setDraft('');
+      setDraft((current) => (current.trim() === body ? '' : current));
       request.current = null;
     } catch (cause) {
       setError(
@@ -280,6 +300,7 @@ export function AssistantDock() {
     generation.current += 1;
     setConversation('');
     setSnapshot(null);
+    completed.current = null;
     setError('');
     request.current = null;
     try {
@@ -503,9 +524,17 @@ export function AssistantDock() {
             />
             <div className="assistant-composer-actions">
               <DictationButton
+                ref={dictation}
                 value={draft}
                 onChange={setDraft}
-                onActiveChange={setVoiceActive}
+                onActiveChange={(active) => {
+                  setVoiceActive(active);
+                  if (active && textarea.current) {
+                    textarea.current.focus();
+                    const end = textarea.current.value.length;
+                    textarea.current.setSelectionRange(end, end);
+                  }
+                }}
                 disabled={busy}
               />
               {busy ? (
@@ -516,13 +545,15 @@ export function AssistantDock() {
                 >
                   Stop
                 </button>
+              ) : voiceActive ? (
+                <span className="text-muted-sm">
+                  Enter to send · Shift+Enter for a new line
+                </span>
               ) : (
                 <button
                   className="btn btn-secondary btn-sm"
                   type="submit"
-                  disabled={
-                    !draft.trim() || voiceActive || Boolean(workingAction)
-                  }
+                  disabled={!draft.trim() || Boolean(workingAction)}
                 >
                   Send
                 </button>

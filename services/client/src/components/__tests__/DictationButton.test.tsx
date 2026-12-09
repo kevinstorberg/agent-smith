@@ -80,12 +80,12 @@ describe('DictationButton', () => {
     },
   );
 
-  it('previews interim words, appends final words exactly once, and preserves later typing', () => {
+  it('writes interim words directly, commits final words once, and preserves later typing', () => {
     render(<Harness />);
     start();
     act(() => engine().result([['Hello', false]]));
-    expect(draft()).toHaveValue('Typed draft');
-    expect(screen.getByText('Hearing: Hello')).toBeVisible();
+    expect(draft()).toHaveValue('Typed draft Hello');
+    expect(screen.queryByText('Hearing: Hello')).not.toBeInTheDocument();
     act(() => {
       engine().result([['Hello', true]]);
       engine().result([['Hello', true]]);
@@ -103,6 +103,56 @@ describe('DictationButton', () => {
     );
     expect(draft()).toHaveValue('Edited draft\nmore words');
   });
+
+  it('replaces shrinking hypotheses and different finals without duplicating text', () => {
+    render(<Harness />);
+    start();
+    act(() => engine().result([['a very long hypothesis', false]]));
+    act(() => engine().result([['short', false]]));
+    expect(draft()).toHaveValue('Typed draft short');
+    act(() =>
+      engine().result([
+        ['Corrected final', true],
+        ['next guess', false],
+      ]),
+    );
+    expect(draft()).toHaveValue('Typed draft Corrected final next guess');
+    act(() =>
+      engine().result(
+        [
+          ['Corrected final', true],
+          ['next final', true],
+        ],
+        1,
+      ),
+    );
+    expect(draft()).toHaveValue('Typed draft Corrected final next final');
+  });
+
+  it.each(['Manually corrected', ''])(
+    'preserves a manual edit %j against late hypotheses and finals',
+    (value) => {
+      render(<Harness />);
+      start();
+      act(() => engine().result([['interim words', false]]));
+      fireEvent.change(draft(), { target: { value } });
+      act(() => engine().result([['late revision', false]]));
+      act(() => engine().result([['late final', true]]));
+      expect(draft()).toHaveValue(value);
+      act(() =>
+        engine().result(
+          [
+            ['late final', true],
+            ['fresh words', false],
+          ],
+          1,
+        ),
+      );
+      expect(draft()).toHaveValue(
+        value ? value + ' fresh words' : 'fresh words',
+      );
+    },
+  );
 
   it('accepts consecutive final callbacks before a render without overwriting words', () => {
     render(<Harness />);

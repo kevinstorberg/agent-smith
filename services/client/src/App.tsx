@@ -35,6 +35,7 @@ import { Sidebar } from './components/Sidebar';
 import { NotificationBar } from './components/NotificationBar';
 import { NotificationProvider } from './context/NotificationContext';
 import { AssistantDock } from './components/AssistantDock';
+import { PageRefreshProvider } from './context/PageRefreshContext';
 
 function LegacyProfileRedirect() {
   const { id } = useParams();
@@ -64,7 +65,7 @@ function DetailRoute({ children }: { children: ReactNode }) {
   );
 }
 
-export default function App() {
+function Dashboard() {
   return (
     <NotificationProvider>
       <div className="app">
@@ -215,5 +216,13 @@ export default function App() {
         <AssistantDock />
       </div>
     </NotificationProvider>
+  );
+}
+
+export default function App() {
+  return (
+    <PageRefreshProvider>
+      <Dashboard />
+    </PageRefreshProvider>
   );
 }

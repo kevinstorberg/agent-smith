@@ -1,7 +1,18 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
 import './dictation.css';
 import { COMPOSER_MAX_LENGTH } from '../constants';
 import type { SpeechRecognitionClient } from '../types/speechRecognition';
+import { DictationDraft } from '../utils/dictationDraft';
+
+export type DictationHandle = { snapshotAndStop: () => string };
 
 type SpeechWindow = Window & {
   SpeechRecognition?: new () => SpeechRecognitionClient;
@@ -23,12 +34,14 @@ const ERRORS: Record<string, string> = {
 };
 
 export function DictationButton({
+  ref,
   value,
   onChange,
   onActiveChange,
   disabled = false,
   maxLength = COMPOSER_MAX_LENGTH,
 }: {
+  ref?: Ref<DictationHandle>;
   value: string;
   onChange: (value: string) => void;
   onActiveChange: (active: boolean) => void;
@@ -44,6 +57,7 @@ export function DictationButton({
   const [error, setError] = useState('');
   const [preview, setPreview] = useState('');
   const session = useRef<SpeechRecognitionClient | null>(null);
+  const speech = useRef<DictationDraft | null>(null);
   const stopping = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latest = useRef({
@@ -55,6 +69,7 @@ export function DictationButton({
   });
 
   useLayoutEffect(() => {
+    speech.current?.edit(value);
     latest.current = { value, onChange, onActiveChange, disabled, maxLength };
   }, [value, onChange, onActiveChange, disabled, maxLength]);
 
@@ -69,11 +84,23 @@ export function DictationButton({
         recognition.onerror =
         recognition.onend =
           null;
-      if (abort) recognition.abort();
       setStatus('idle');
       latest.current.onActiveChange(false);
+      if (abort) recognition.abort();
     },
     [],
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      snapshotAndStop() {
+        const snapshot = latest.current.value;
+        if (session.current) finish(session.current, true);
+        return snapshot;
+      },
+    }),
+    [finish],
   );
 
   const stop = useCallback(
@@ -147,7 +174,8 @@ export function DictationButton({
       return;
     }
     session.current = recognition;
-    const committed = new Set<number>();
+    const speechDraft = new DictationDraft(latest.current.value);
+    speech.current = speechDraft;
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.lang =
@@ -160,32 +188,17 @@ export function DictationButton({
     };
     recognition.onresult = (event) => {
       if (session.current !== recognition || latest.current.disabled) return;
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
-        const result = event.results[i];
-        if (!result.isFinal || committed.has(i)) continue;
-        committed.add(i);
-        const spoken = result[0].transcript.trim();
-        if (!spoken) continue;
-        const current = latest.current.value;
-        const next =
-          current + (current && !/\s$/.test(current) ? ' ' : '') + spoken;
-        if (next.length > latest.current.maxLength) {
-          setPreview(spoken);
-          setError(
-            `Voice text would exceed ${latest.current.maxLength.toLocaleString()} characters. Shorten your draft; the uninserted speech is shown below.`,
-          );
-          finish(recognition, true);
-          return;
-        }
-        latest.current.value = next;
-        latest.current.onChange(next);
+      const result = speechDraft.update(event, latest.current.maxLength);
+      if ('overflow' in result) {
+        setPreview(result.overflow);
+        setError(
+          `Voice text would exceed ${latest.current.maxLength.toLocaleString()} characters. Shorten your draft; the uninserted speech is shown below.`,
+        );
+        finish(recognition, true);
+        return;
       }
-      setPreview(
-        Array.from(event.results)
-          .filter((result) => !result.isFinal)
-          .map((result) => result[0].transcript)
-          .join(' '),
-      );
+      latest.current.value = result.value;
+      latest.current.onChange(result.value);
     };
     recognition.onerror = (event) => {
       if (session.current !== recognition) return;
@@ -262,7 +275,7 @@ export function DictationButton({
             ? 'Waiting for microphone permission…'
             : status === 'stopping'
               ? 'Finishing voice input…'
-              : 'Listening… Stops after two minutes; stop when ready to review.'}
+              : 'Listening… Words appear in your draft; stops after two minutes.'}
         </p>
       )}
       {error && (
@@ -271,9 +284,7 @@ export function DictationButton({
         </p>
       )}
       {preview && (
-        <p className="dictation-feedback">
-          {active ? 'Hearing' : 'Uninserted speech'}: {preview}
-        </p>
+        <p className="dictation-feedback">Uninserted speech: {preview}</p>
       )}
     </div>
   );

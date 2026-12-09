@@ -2,6 +2,12 @@ import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { POLL_INTERVAL_MS } from '../../constants';
 import { usePolling } from '../usePolling';
+import { createElement } from 'react';
+import { PageRefreshProvider } from '../../context/PageRefreshContext';
+import { usePageRefresh } from '../../context/usePageRefresh';
+
+const wrapper = ({ children }: { children: React.ReactNode }) =>
+  createElement(PageRefreshProvider, null, children);
 
 afterEach(() => {
   vi.useRealTimers();
@@ -177,5 +183,74 @@ describe('usePolling', () => {
     expect(() =>
       renderHook(() => usePolling(callback, { intervalMs: 0 })),
     ).toThrow(/positive finite/);
+  });
+
+  it('refreshes once with the LIVE callback after editing releases a queued signal', async () => {
+    const before = vi.fn();
+    const after = vi.fn();
+    const { result, rerender } = renderHook(
+      ({ enabled, callback }) => {
+        usePolling(callback, { enabled, intervalMs: null });
+        return usePageRefresh();
+      },
+      { wrapper, initialProps: { enabled: false, callback: before } },
+    );
+    act(() => {
+      result.current.refreshPage();
+      result.current.refreshPage();
+    });
+    expect(before).not.toHaveBeenCalled();
+    await act(async () => rerender({ enabled: true, callback: after }));
+    expect(before).not.toHaveBeenCalled();
+    expect(after).toHaveBeenCalledOnce();
+  });
+
+  it('coalesces signals during an active read into one trailing read and never overlaps', async () => {
+    let release!: () => void;
+    const callback = vi.fn().mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const { result, unmount } = renderHook(
+      () => {
+        usePolling(callback, { intervalMs: null });
+        return usePageRefresh();
+      },
+      { wrapper },
+    );
+    act(() => result.current.refreshPage());
+    expect(callback).toHaveBeenCalledOnce();
+    act(() => {
+      result.current.refreshPage();
+      result.current.refreshPage();
+    });
+    expect(callback).toHaveBeenCalledOnce();
+    await act(async () => release());
+    expect(callback).toHaveBeenCalledTimes(2);
+    unmount();
+    act(() => result.current.refreshPage());
+    expect(callback).toHaveBeenCalledTimes(2);
+  });
+
+  it('retains a hidden-page signal and refreshes immediately when visible', async () => {
+    let hidden = true;
+    vi.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+    const callback = vi.fn();
+    const { result } = renderHook(
+      () => {
+        usePolling(callback, { intervalMs: null });
+        return usePageRefresh();
+      },
+      { wrapper },
+    );
+    act(() => result.current.refreshPage());
+    expect(callback).not.toHaveBeenCalled();
+    await act(async () => {
+      hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(callback).toHaveBeenCalledOnce();
   });
 });

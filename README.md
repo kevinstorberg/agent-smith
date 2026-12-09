@@ -1027,8 +1027,10 @@ must be restarted to refresh the `run_graph` tool description after changing gra
 ## Ask Smith
 
 **Ask Smith** stays in the bottom-right corner throughout the dashboard. Type a
-request, or use **Dictate** and review the text before pressing **Send**. Closing
-the panel preserves the draft and conversation; **New chat** starts fresh.
+request, or press **Dictate** to speak directly into the message box. While
+dictating, **Enter** sends the visible text immediately and stops recording;
+**Shift+Enter** adds a newline. The Send button is hidden while dictating.
+Closing the panel preserves the draft and conversation; **New chat** starts fresh.
 Opening the panel or loading history does not call a model.
 
 Smith can organize Action Items and Epics, review proposed Action Items, create or
@@ -1045,12 +1047,28 @@ harness and external operations show their exact arguments for **Apply** or
 expires after ten minutes and never starts another model reply automatically.
 **Stop** cancels future work; completed changes remain, and uncertain outcomes
 must be checked before retrying. Requests have bounded time and tool-call limits.
+Successful tool actions refresh the current page automatically, preserving its
+filters and drafts. Refresh waits until any page edit or pending write finishes.
 
 **Model and tools** shows this device’s configured Bedrock model, profile and AWS
-account. Smith uses the existing model factory and `MODEL_PRESET`/AWS settings;
-no new credentials, account switch or environment file is needed. The existing
-optional role override is `ASSISTANT_MODEL_PRESET`; AWS authentication stays
-application-wide. Model requests follow the same configured endpoint and billing.
+account. Smith defaults to the existing `GPT_OSS_20B` Bedrock preset with low
+reasoning for interactive requests; other graphs retain `MODEL_PRESET`.
+Set `ASSISTANT_MODEL_PRESET` and `ASSISTANT_MODEL_EXTRA_BODY` in `.env` to override
+these choices, including model-specific reasoning options. For example, to use
+the general Kimi preset instead:
+
+```dotenv
+ASSISTANT_MODEL_PRESET=KIMI_K3
+ASSISTANT_MODEL_EXTRA_BODY={}
+```
+
+AWS authentication remains application-wide: Smith uses the same configured
+profile or API key, account and region. No new credentials or environment file
+is needed. The shipped fast preset uses the same Bedrock Runtime endpoint as Kimi.
+AWS describes GPT-OSS20B as optimized for lower latency and supports low reasoning
+on its [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-oss-20b.html).
+Response speed and tool quality still depend on the request and have not been
+benchmarked against live inference here.
 
 The tool catalog comes from enabled shared/Agent Smith harness records, with
 HTTP, SSE and stdio support. Unavailable servers appear explicitly. Use **Connect**

@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from pathlib import Path
 
+import httpx
+from openai import BadRequestError
 import pytest
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk
@@ -102,6 +105,49 @@ def test_shipped_memory_adapter_uses_global_timeout_and_explicit_role_retries(
     assert captured["max_tokens"] == 16384
     assert captured["streaming"] is True
     assert (captured["timeout"], captured["max_retries"]) == (120, 0)
+
+
+def test_shipped_assistant_serializes_fast_model_and_tools_without_network(model_env):
+    from langchain_core.messages import HumanMessage
+    from services.assistant.graph import TOOLS
+
+    for name, value in read_env_file(
+        Path(__file__).resolve().parents[1] / ".env.default"
+    ).items():
+        if "_MODEL_" in name or name.startswith("MODEL_"):
+            model_env.setenv(name, value)
+    model_env.setenv("MODEL_AUTH_MODE", "api_key")
+    model_env.setenv("MODEL_API_KEY", API_KEY)
+    model = build_chat_model("assistant")
+    bound = model.bind_tools(TOOLS)
+    payload = model._get_request_payload(
+        [HumanMessage(content="synthetic request")], **bound.kwargs
+    )
+    seen = []
+
+    def capture(request):
+        seen.append(json.loads(request.content))
+        assert str(request.url) == RUNTIME_US_EAST_1 + "/chat/completions"
+        assert request.headers["authorization"] == "Bearer " + API_KEY
+        return httpx.Response(
+            400, json={"error": {"message": "synthetic capture only"}}
+        )
+
+    # Exercise SDK serialization against a transport with no network capability.
+    with httpx.Client(transport=httpx.MockTransport(capture)) as transport:
+        with pytest.raises(BadRequestError):
+            model.root_client.with_options(
+                http_client=transport, max_retries=0
+            ).chat.completions.create(**payload)
+    assert len(seen) == 1
+    assert seen[0]["model"] == "openai.gpt-oss-20b-1:0"
+    assert seen[0]["reasoning_effort"] == "low"
+    assert seen[0].get("max_completion_tokens", seen[0].get("max_tokens")) == 16384
+    assert seen[0]["stream"] is True
+    assert {tool["function"]["name"] for tool in seen[0]["tools"]} == {
+        "search_mcp_tools",
+        "call_mcp_tool",
+    }
 
 
 def test_grader_role_builds_from_its_own_preset(model_env, captured_adapter_kwargs):

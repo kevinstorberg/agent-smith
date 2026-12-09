@@ -18,6 +18,7 @@ import {
 } from '../constants';
 import { harnessStyles as styles } from '../styles/harness';
 import { HarnessEditor } from '../components/HarnessEditor';
+import { usePolling } from '../hooks/usePolling';
 
 function formatBody(item: HarnessItem, type: string): string {
   if (!item.content) return '';
@@ -81,24 +82,47 @@ export function HarnessDetailPage() {
   const [cfgExclude, setCfgExclude] = useState(false);
   const [cfgSaving, setCfgSaving] = useState(false);
 
-  const loadItem = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await api.harness.items.get(type, numericId);
-      setItem(data);
-    } finally {
-      setLoading(false);
-    }
-  }, [type, numericId]);
+  const loadItem = useCallback(
+    async (showLoading = true) => {
+      if (showLoading) setLoading(true);
+      try {
+        const data = await api.harness.items.get(type, numericId);
+        if (isCurrent()) setItem(data);
+      } catch (error) {
+        if (isCurrent()) notify(formatError(error), 'error');
+      } finally {
+        if (isCurrent()) setLoading(false);
+      }
+    },
+    [type, numericId, isCurrent, notify],
+  );
 
   const loadHistory = useCallback(async () => {
     try {
       const data = await api.harness.items.history(type, numericId);
-      setHistory(data);
-    } catch {
-      setHistory([]);
+      if (isCurrent()) setHistory(data);
+    } catch (error) {
+      if (isCurrent()) notify(formatError(error), 'error');
     }
-  }, [type, numericId]);
+  }, [type, numericId, isCurrent, notify]);
+
+  usePolling(
+    async () => {
+      await Promise.all([loadItem(false), loadHistory()]);
+    },
+    {
+      intervalMs: null,
+      enabled:
+        !loading &&
+        !editing &&
+        !saving &&
+        !addingConfig &&
+        editingConfigId === null &&
+        !cfgSaving &&
+        !previewVersion &&
+        !deleteMutation.loading,
+    },
+  );
 
   useEffect(() => {
     loadItem();

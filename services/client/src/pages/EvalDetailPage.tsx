@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { api } from '../api';
-import type { EvalRunDetail } from '../api';
 import { CopyButton } from '../components/CopyButton';
 import { usePageLifetime } from '../hooks/usePageLifetime';
+import { useApiRead } from '../hooks/useApiRead';
+import { usePolling } from '../hooks/usePolling';
 
 type Tab = 'overview' | 'output' | 'raw';
 
@@ -13,20 +14,29 @@ export function EvalDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const isCurrent = usePageLifetime();
-  const [run, setRun] = useState<EvalRunDetail | null>(null);
+  const readRun = useCallback(() => api.evals.get(Number(id)), [id]);
+  const read = useApiRead(readRun, { enabled: Boolean(id) });
+  const run = read.data;
   const [tab, setTab] = useState<Tab>('overview');
 
-  useEffect(() => {
-    if (!id) return;
-    api.evals
-      .get(Number(id))
-      .then(setRun)
-      .catch(() => setRun(null));
-  }, [id]);
+  usePolling(() => read.refresh({ showLoading: false }), {
+    intervalMs: null,
+    enabled: Boolean(id),
+  });
 
-  if (!run) {
-    return <div className="loading">Loading...</div>;
-  }
+  const readError = read.error && (
+    <div role="alert">
+      Could not refresh this result: {read.error}{' '}
+      <button
+        className="btn"
+        disabled={read.loading}
+        onClick={() => void read.refresh({ showLoading: false })}
+      >
+        Retry
+      </button>
+    </div>
+  );
+  if (!run) return readError || <div className="loading">Loading...</div>;
 
   const results = run.results ?? [];
   const avgScore = results.length
@@ -37,6 +47,7 @@ export function EvalDetailPage() {
 
   return (
     <div>
+      {readError}
       <div
         style={{
           marginBottom: 24,

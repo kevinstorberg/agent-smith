@@ -1,6 +1,9 @@
 import { test, expect, type APIRequest } from './fixtures';
 import { fakeSpeech, speak, type VoiceWindow } from './speechFixture';
 import { expectControlReachable, expectDocumentContained } from './geometry';
+import { flatQueueFixture } from './actionItemQueueFixture';
+import { actionItem } from '../src/pages/__tests__/actionItemFixture';
+import { epicGroup } from '../src/pages/__tests__/actionItemEpicFixture';
 
 const id = '10000000-0000-4000-8000-000000000001';
 const root = '/api/assistant';
@@ -17,6 +20,115 @@ const initial = () => ({
     result: string | null;
     expires_at: string;
   }[],
+});
+
+function registerAssistant(
+  fixtureAPI: {
+    get: (path: string, response: unknown) => void;
+    mock: (method: 'POST', path: string, response: unknown) => void;
+  },
+  state: () => ReturnType<typeof initial>,
+) {
+  fixtureAPI.get(root + '/config', {
+    model: 'device-model',
+    profile: 'company',
+    region: 'us-east-1',
+  });
+  fixtureAPI.get(root + '/tools', { servers: [], tool_count: 0 });
+  fixtureAPI.get(conversation, state);
+  fixtureAPI.mock('POST', root + '/conversations', { id });
+}
+
+const completedAction = () => ({
+  id: 'changed',
+  name: 'Updated saved data',
+  status: 'completed',
+  arguments: {},
+  result: 'Updated',
+  expires_at: '2099-01-01T00:00:00Z',
+});
+
+test('A completed assistant action refreshes current Action Items without losing filters or the next draft', async ({
+  page,
+  fixtureAPI,
+}) => {
+  let rows = [actionItem(1)];
+  let state = initial();
+  let reads = 0;
+  flatQueueFixture(fixtureAPI, () => {
+    reads++;
+    return { items: rows, total: rows.length };
+  });
+  fixtureAPI.get('/api/action-items/projects', { items: [], total: 0 });
+  registerAssistant(fixtureAPI, () => state);
+  fixtureAPI.mock('POST', conversation + '/send', () => {
+    rows = [actionItem(1, { title: 'Task refreshed by Smith', revision: 2 })];
+    state = { ...state, actions: [completedAction()] };
+    return state;
+  });
+  await page.goto('/action-items?q=Task&status=open');
+  await expect(
+    page.getByRole('button', { name: 'Task 1', exact: true }),
+  ).toBeVisible();
+  const before = reads;
+  await page.getByRole('button', { name: 'Ask Smith', exact: true }).click();
+  const input = page.getByRole('textbox', { name: 'Message Smith' });
+  await input.fill('Update task');
+  await input.press('Enter');
+  await expect(
+    page.getByRole('button', { name: 'Task refreshed by Smith', exact: true }),
+  ).toBeVisible({ timeout: 2000 });
+  expect(reads).toBeGreaterThan(before);
+  await expect(page).toHaveURL(/q=Task&status=open/);
+  await input.fill('My next draft');
+  await page.getByRole('button', { name: 'Close assistant' }).click();
+  await page.getByRole('button', { name: 'Ask Smith', exact: true }).click();
+  await expect(input).toHaveValue('My next draft');
+});
+
+test('Assistant refresh waits for an Epic edit to finish and preserves the search and draft', async ({
+  page,
+  fixtureAPI,
+}) => {
+  let epic = epicGroup(1, []).epic;
+  epic = { ...epic, title: 'Delivery Epic' };
+  let reads = 0;
+  let state = initial();
+  fixtureAPI.get('/api/action-items/epics', () => {
+    reads++;
+    return { items: [epic] };
+  });
+  registerAssistant(fixtureAPI, () => state);
+  fixtureAPI.mock('POST', conversation + '/send', () => {
+    epic = { ...epic, title: 'Delivery updated by Smith', revision: 2 };
+    state = { ...state, actions: [completedAction()] };
+    return state;
+  });
+  await page.goto('/action-items/epics');
+  await page.getByRole('textbox', { name: 'Search Epics' }).fill('Delivery');
+  await page
+    .getByRole('button', { name: 'Rename Epic Delivery Epic', exact: true })
+    .click();
+  const editor = page.getByRole('textbox', { name: 'Epic name', exact: true });
+  await editor.fill('My unsaved Epic name');
+  const before = reads;
+  await page.getByRole('button', { name: 'Ask Smith', exact: true }).click();
+  const input = page.getByRole('textbox', { name: 'Message Smith' });
+  await input.fill('Update Epic');
+  await input.press('Enter');
+  await expect(
+    page.getByText('Updated saved data', { exact: true }),
+  ).toBeVisible();
+  expect(reads).toBe(before);
+  await expect(editor).toHaveValue('My unsaved Epic name');
+  await page.getByRole('button', { name: 'Close assistant' }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(
+    page.getByRole('cell', { name: 'Delivery updated by Smith', exact: true }),
+  ).toBeVisible({ timeout: 2000 });
+  await expect(page.getByRole('textbox', { name: 'Search Epics' })).toHaveValue(
+    'Delivery',
+  );
 });
 
 test('Global dock preserves drafts, dictates explicitly, previews changes and stops work', async ({
@@ -87,18 +199,24 @@ test('Global dock preserves drafts, dictates explicitly, previews changes and st
   await dock
     .getByRole('button', { name: 'Start dictation', exact: true })
     .click();
-  await speak(page, 'with a coordination rule');
+  await speak(page, 'with a coordination rule', false);
   await expect(input).toHaveValue('Update my harness with a coordination rule');
   expect(sends).toBe(0);
   await expect(
     dock.getByRole('button', { name: 'Send', exact: true }),
-  ).toBeDisabled();
-  await dock
-    .getByRole('button', { name: 'Stop dictation', exact: true })
-    .click();
+  ).toHaveCount(0);
   await dock.getByRole('button', { name: 'Close assistant' }).click();
   await launcher.click();
   await expect(input).toHaveValue('Update my harness with a coordination rule');
+  await dock
+    .getByRole('button', { name: 'Start dictation', exact: true })
+    .click();
+  await expect(input).toBeFocused();
+  await input.press('Shift+Enter');
+  await expect(input).toHaveValue(
+    'Update my harness with a coordination rule\n',
+  );
+  expect(sends).toBe(0);
   await input.press('Enter');
   await expect(
     dock.getByRole('button', { name: 'Apply', exact: true }),
