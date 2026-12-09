@@ -40,9 +40,11 @@ function feedPage(rows: NewsFeedUpdate[], url: URL): NewsFeedPage {
   const before = url.searchParams.get('before_id');
   const limit = Number(url.searchParams.get('limit') || 20);
   const offset = Number(url.searchParams.get('offset') || 0);
+  const project = url.searchParams.get('project')?.trim().toLowerCase();
   expect(limit).toBe(20);
   const eligible = rows
     .filter((row) => before === null || row.id < Number(before))
+    .filter((row) => !project || row.project.toLowerCase() === project)
     .sort((left, right) => right.id - left.id);
   const items = eligible.slice(offset, offset + limit);
   return {
@@ -85,6 +87,112 @@ async function poll(page: Page) {
 test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-08T16:00:00Z') });
   await page.clock.pauseAt(new Date('2026-12-08T16:00:01Z'));
+});
+
+test('Project filtering reaches older posts, numbered pages and totals without changing a draft', async ({
+  page,
+  fixtureAPI,
+}) => {
+  const rows = updates(90).map((row) => ({
+    ...row,
+    project: row.id <= 45 ? 'agent-smith' : 'agent-review',
+  }));
+  fixtureAPI.get(endpoint, ({ url }: APIRequest) => feedPage(rows, url));
+  await page.goto('/news-feed');
+  await expectIds(region(page), 90, 71);
+  const draft = page.getByRole('textbox', { name: 'Update', exact: true });
+  await draft.fill('Keep this unsent draft');
+  await page.getByText('Post details', { exact: true }).click();
+  const postProject = page.getByRole('textbox', {
+    name: 'Project (optional)',
+    exact: true,
+  });
+  await postProject.fill('my-post-project');
+  await page.getByText('Post details', { exact: true }).click();
+  const filter = page.getByRole('textbox', {
+    name: 'Filter by project',
+    exact: true,
+  });
+  await filter.fill(' AGENT-SMITH ');
+  await page.clock.runFor(350);
+  await expectIds(region(page), 45, 26);
+  await expect(
+    page.getByText('Showing 1–20 of 45', { exact: true }),
+  ).toBeVisible();
+  await expectControlReachable(filter);
+  if ([1440, 390].includes(page.viewportSize()!.width))
+    await test.info().attach('project-filter.png', {
+      body: await page.screenshot(),
+      contentType: 'image/png',
+    });
+  await page.getByRole('button', { name: '3', exact: true }).click();
+  await expectIds(region(page), 5, 1);
+  await expect(
+    page.getByText('Showing 41–45 of 45', { exact: true }),
+  ).toBeVisible();
+  await expect(draft).toHaveValue('Keep this unsent draft');
+  await page
+    .getByRole('button', { name: 'Clear project filter', exact: true })
+    .click();
+  await page.clock.runFor(350);
+  await expectIds(region(page), 90, 71);
+  await expect(
+    page.getByText('Showing 1–20 of 90', { exact: true }),
+  ).toBeVisible();
+  await page.getByText('Post details', { exact: true }).click();
+  await expect(postProject).toHaveValue('my-post-project');
+  await expect(draft).toHaveValue('Keep this unsent draft');
+  await expectDocumentContained(page);
+  await expectControlsUnclipped(page);
+});
+
+test('A late filtered poll cannot replace a different project selected afterward', async ({
+  page,
+  fixtureAPI,
+}) => {
+  const rows = updates(90).map((row) => ({
+    ...row,
+    project: row.id <= 45 ? 'first' : 'second',
+  }));
+  let firstReads = 0;
+  let heldURL: URL;
+  let release!: (value: NewsFeedPage) => void;
+  const pending = new Promise<NewsFeedPage>((resolve) => {
+    release = resolve;
+  });
+  fixtureAPI.get(endpoint, ({ url }: APIRequest) => {
+    if (url.searchParams.get('project') === 'first' && ++firstReads === 2) {
+      heldURL = url;
+      return pending;
+    }
+    return feedPage(rows, url);
+  });
+  await page.goto('/news-feed');
+  await expectIds(region(page), 90, 71);
+  const filter = page.getByRole('textbox', {
+    name: 'Filter by project',
+    exact: true,
+  });
+  await filter.fill('first');
+  await page.clock.runFor(350);
+  await expectIds(region(page), 45, 26);
+  await page.clock.runFor(3500);
+  await expect.poll(() => firstReads).toBe(2);
+  await filter.fill('second');
+  await page.clock.runFor(350);
+  await expectIds(region(page), 90, 71);
+  const oldResponse = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === endpoint &&
+      new URL(response.url()).searchParams.get('project') === 'first',
+  );
+  release(feedPage(rows, heldURL!));
+  expect(await (await oldResponse).finished()).toBeNull();
+  await expectIds(region(page), 90, 71);
+  await expect(
+    page.getByText('Showing 1–20 of 45', { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 for (const count of [0, 1, 45]) {

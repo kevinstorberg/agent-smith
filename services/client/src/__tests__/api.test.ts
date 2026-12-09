@@ -42,7 +42,11 @@ describe('News Feed API', () => {
     globalThis.fetch = mockFetch({});
     const timeout = vi.spyOn(AbortSignal, 'timeout');
     await api.newsFeed.read();
-    await api.newsFeed.read(61, 20);
+    await api.newsFeed.read({
+      beforeId: 61,
+      offset: 20,
+      project: 'agent-smith',
+    });
     const payload = {
       body: 'Found the cause',
       kind: 'discovery' as const,
@@ -57,7 +61,12 @@ describe('News Feed API', () => {
     ).toEqual({ limit: '20', offset: '0' });
     expect(
       Object.fromEntries(new URL(String(calls[1][0])).searchParams),
-    ).toEqual({ limit: '20', offset: '20', before_id: '61' });
+    ).toEqual({
+      limit: '20',
+      offset: '20',
+      before_id: '61',
+      project: 'agent-smith',
+    });
     expect(calls[2][0]).toBe('/api/news-feed');
     expect(JSON.parse(String(calls[2][1]?.body))).toEqual(payload);
     expect(timeout.mock.calls).toEqual([[10_000], [10_000], [10_000]]);

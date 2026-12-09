@@ -22,6 +22,11 @@
   margin-bottom: 0;
 }
 
+.news-feed-filters {
+  margin-bottom: 0;
+  flex-shrink: 0;
+}
+
 .news-feed-composer {
   display: grid;
   gap: 8px;

@@ -36,9 +36,18 @@ function update(
   };
 }
 
-function page(items: NewsFeedUpdate[], before?: number, offset = 0): FeedPage {
+function page(
+  items: NewsFeedUpdate[],
+  before?: number,
+  offset = 0,
+  project = '',
+): FeedPage {
   const matches = items
-    .filter((item) => before === undefined || item.id < before)
+    .filter(
+      (item) =>
+        (before === undefined || item.id < before) &&
+        (!project || item.project.toLowerCase() === project.toLowerCase()),
+    )
     .sort((a, b) => b.id - a.id);
   const shown = matches.slice(offset, offset + 20);
   return {
@@ -68,8 +77,9 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(200);
   updates = Array.from({ length: 60 }, (_, index) => update(index + 1));
-  vi.mocked(api.newsFeed.read).mockImplementation(async (before, offset) =>
-    page(updates, before, offset),
+  vi.mocked(api.newsFeed.read).mockImplementation(
+    async ({ beforeId, offset, project } = {}) =>
+      page(updates, beforeId, offset, project),
   );
   vi.mocked(api.newsFeed.post).mockImplementation(async (input) => {
     const posted = update(updates.length + 1, { ...input, author: 'user' });
@@ -99,13 +109,210 @@ async function renderFeed() {
   return view;
 }
 
+async function filterBy(project: string) {
+  fireEvent.change(screen.getByRole('textbox', { name: 'Filter by project' }), {
+    target: { value: project },
+  });
+  await tick(350);
+}
+
 describe('NewsFeedPage', () => {
+  it('filters all posts before pagination and keeps compose metadata independent', async () => {
+    updates = updates.map((item) => ({
+      ...item,
+      project: item.id % 2 ? 'agent-smith' : 'other',
+    }));
+    await renderFeed();
+    fireEvent.click(screen.getByText('Post details'));
+    fireEvent.change(screen.getByLabelText('Project (optional)'), {
+      target: { value: 'post-project' },
+    });
+    fireEvent.change(input(), { target: { value: 'My unsent draft' } });
+    await filterBy(' agent-smith ');
+    expect(screen.getByText('Showing 1–20 of 30')).toBeVisible();
+    expect(cards()).toHaveLength(20);
+    expect(
+      cards().every((card) =>
+        card.textContent!.includes('Project: agent-smith'),
+      ),
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '2' }));
+    await screen.findByText('Showing 21–30 of 30');
+    expect(api.newsFeed.read).toHaveBeenLastCalledWith({
+      beforeId: 60,
+      offset: 20,
+      project: 'agent-smith',
+    });
+    expect(cards()[0]).toHaveTextContent('Update 1');
+    expect(cards().at(-1)!).toHaveTextContent('Update 19');
+    expect(input()).toHaveValue('My unsent draft');
+    expect(screen.getByLabelText('Project (optional)')).toHaveValue(
+      'post-project',
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Clear project filter' }),
+    );
+    await tick(350);
+    expect(screen.getByText('Showing 1–20 of 60')).toBeVisible();
+    expect(input()).toHaveValue('My unsent draft');
+  });
+
+  it('follows matching live updates while ignoring other project arrivals', async () => {
+    updates = updates.map((item) => ({
+      ...item,
+      project: item.id % 2 ? 'target' : 'other',
+    }));
+    await renderFeed();
+    await filterBy('target');
+    updates.push(update(61, { project: 'other' }));
+    await tick();
+    expect(screen.getByText('Showing 1–20 of 30')).toBeVisible();
+    expect(cards().at(-1)!).toHaveTextContent('Update 59');
+    expect(
+      screen.queryByRole('button', { name: 'New updates' }),
+    ).not.toBeInTheDocument();
+    updates.push(update(62, { project: 'target' }));
+    await tick();
+    expect(screen.getByText('Showing 1–20 of 31')).toBeVisible();
+    expect(cards().at(-1)!).toHaveTextContent('Update 62');
+    expect(cards()).toHaveLength(20);
+    expect(
+      screen.queryByRole('button', { name: 'New updates' }),
+    ).not.toBeInTheDocument();
+    expect(api.newsFeed.read).toHaveBeenLastCalledWith({ project: 'target' });
+  });
+
+  it('resets history and newest-ID guards when switching to a lower-ID project', async () => {
+    updates = updates.map((item) => ({
+      ...item,
+      project: item.id <= 25 ? 'older-project' : 'newer-project',
+    }));
+    await renderFeed();
+    await filterBy('newer-project');
+    fireEvent.click(screen.getByRole('button', { name: '2' }));
+    await screen.findByText('Showing 21–35 of 35');
+    await filterBy('older-project');
+    expect(screen.getByText('Showing 1–20 of 25')).toBeVisible();
+    expect(cards().at(-1)!).toHaveTextContent('Update 25');
+    expect(
+      screen.queryByRole('button', { name: 'Back to latest' }),
+    ).not.toBeInTheDocument();
+    expect(api.newsFeed.read).toHaveBeenLastCalledWith({
+      project: 'older-project',
+    });
+  });
+
+  it.each([
+    'latest success',
+    'latest error',
+    'history success',
+    'history error',
+  ])('rejects stale %s after switching projects', async (scenario) => {
+    updates = updates.map((item) => ({
+      ...item,
+      project: item.id % 2 ? 'target' : 'other',
+    }));
+    await renderFeed();
+    const pending = deferred<FeedPage>();
+    vi.mocked(api.newsFeed.read).mockReturnValueOnce(pending.promise);
+    if (scenario.startsWith('history'))
+      fireEvent.click(screen.getByRole('button', { name: '2' }));
+    else await tick();
+    await filterBy('target');
+    expect(screen.getByText('Showing 1–20 of 30')).toBeVisible();
+    await act(async () => {
+      if (scenario.endsWith('error'))
+        pending.reject(new Error('Old project failed'));
+      else
+        pending.resolve(
+          page(updates, 61, scenario.startsWith('history') ? 20 : 0),
+        );
+    });
+    expect(screen.getByText('Showing 1–20 of 30')).toBeVisible();
+    expect(
+      cards().every((card) => card.textContent!.includes('Project: target')),
+    ).toBe(true);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('refreshes the currently selected project when an older pending post completes', async () => {
+    updates = updates.map((item) => ({
+      ...item,
+      project: item.id <= 30 ? 'first' : 'second',
+    }));
+    await renderFeed();
+    await filterBy('first');
+    fireEvent.click(screen.getByText('Post details'));
+    fireEvent.change(screen.getByLabelText('Project (optional)'), {
+      target: { value: 'first' },
+    });
+    fireEvent.change(input(), { target: { value: 'My first-project post' } });
+    const pending = deferred<NewsFeedUpdate>();
+    vi.mocked(api.newsFeed.post).mockReturnValueOnce(pending.promise);
+    fireEvent.click(post());
+    await filterBy('second');
+    expect(input()).toHaveValue('My first-project post');
+    const saved = update(61, {
+      body: 'My first-project post',
+      project: 'first',
+      author: 'user',
+    });
+    updates.push(saved);
+    await act(async () => pending.resolve(saved));
+    await screen.findByText('Update published.');
+    expect(api.newsFeed.read).toHaveBeenLastCalledWith({ project: 'second' });
+    expect(screen.getByText('Showing 1–20 of 30')).toBeVisible();
+    expect(
+      cards().every((card) => card.textContent!.includes('Project: second')),
+    ).toBe(true);
+    expect(input()).toHaveValue('');
+    expect(
+      screen.getByRole('textbox', { name: 'Filter by project' }),
+    ).toHaveValue('second');
+  });
+
+  it('retains an uncertain-post receipt across project filter changes', async () => {
+    updates = updates.map((item) => ({ ...item, project: 'target' }));
+    await renderFeed();
+    vi.mocked(api.newsFeed.post).mockRejectedValue(
+      new Error('Uncertain publication'),
+    );
+    fireEvent.change(input(), { target: { value: 'My unchanged post' } });
+    fireEvent.click(post());
+    await screen.findByRole('alert');
+    const original = vi.mocked(api.newsFeed.post).mock.calls[0][0];
+    await filterBy('target');
+    expect(input()).toHaveValue('My unchanged post');
+    fireEvent.click(post());
+    await waitFor(() => expect(api.newsFeed.post).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.newsFeed.post).mock.calls[1][0]).toEqual(original);
+  });
+
+  it('keeps filter errors distinct from an empty project and retries the same query', async () => {
+    await renderFeed();
+    vi.mocked(api.newsFeed.read).mockRejectedValueOnce(
+      new Error('Project read failed'),
+    );
+    await filterBy('missing');
+    expect(screen.getByRole('alert')).toHaveTextContent('Project read failed');
+    expect(
+      screen.queryByText('No updates for this project.'),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await screen.findByText('No updates for this project.');
+    expect(api.newsFeed.read).toHaveBeenLastCalledWith({ project: 'missing' });
+  });
+
   it('jumps directly to numbered pages with real totals and chronological messages', async () => {
     await renderFeed();
     expect(screen.getByText('Showing 1–20 of 60')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '3' }));
     await screen.findByText('Showing 41–60 of 60');
-    expect(api.newsFeed.read).toHaveBeenLastCalledWith(61, 40);
+    expect(api.newsFeed.read).toHaveBeenLastCalledWith({
+      beforeId: 61,
+      offset: 40,
+      project: '',
+    });
     expect(cards()[0]).toHaveTextContent('Update 1');
     expect(cards().at(-1)!).toHaveTextContent('Update 20');
     updates.push(update(61));
@@ -155,13 +362,21 @@ describe('NewsFeedPage', () => {
     await renderFeed();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByText('Update 40');
-    expect(api.newsFeed.read).toHaveBeenLastCalledWith(61, 20);
+    expect(api.newsFeed.read).toHaveBeenLastCalledWith({
+      beforeId: 61,
+      offset: 20,
+      project: '',
+    });
     updates.push(update(61));
     await tick();
     expect(cards().at(-1)!).toHaveTextContent('Update 40');
     fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
     await screen.findByText('Update 60');
-    expect(api.newsFeed.read).toHaveBeenLastCalledWith(61, 0);
+    expect(api.newsFeed.read).toHaveBeenLastCalledWith({
+      beforeId: 61,
+      offset: 0,
+      project: '',
+    });
     expect(screen.queryByText('Update 61')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Back to latest' }));
     await screen.findByText('Update 61');
@@ -246,8 +461,9 @@ describe('NewsFeedPage', () => {
     const attempts = vi.mocked(api.newsFeed.read).mock.calls.length;
     await tick(12_000);
     expect(api.newsFeed.read).toHaveBeenCalledTimes(attempts);
-    vi.mocked(api.newsFeed.read).mockImplementation(async (before, offset) =>
-      page(updates, before, offset),
+    vi.mocked(api.newsFeed.read).mockImplementation(
+      async ({ beforeId, offset, project } = {}) =>
+        page(updates, beforeId, offset, project),
     );
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -266,7 +482,11 @@ describe('NewsFeedPage', () => {
     expect(cards().at(-1)!).toHaveTextContent('Update 60');
     fireEvent.click(screen.getByRole('button', { name: 'Retry page' }));
     await screen.findByText('Update 40');
-    expect(api.newsFeed.read).toHaveBeenLastCalledWith(61, 20);
+    expect(api.newsFeed.read).toHaveBeenLastCalledWith({
+      beforeId: 61,
+      offset: 20,
+      project: '',
+    });
   });
 
   it('requires a handoff target and publishes the normalized payload with a UUID', async () => {

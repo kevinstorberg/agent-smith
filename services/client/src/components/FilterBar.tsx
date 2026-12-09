@@ -8,6 +8,7 @@ export interface FilterBarProps {
   nameLabel?: string;
   projectLabel?: string;
   namePlaceholder?: string;
+  nameMaxLength?: number;
   projectPlaceholder?: string;
   children?: ReactNode;
   className?: string;
@@ -22,6 +23,7 @@ export function FilterBar({
   nameLabel = 'Search',
   projectLabel = 'Project scope',
   namePlaceholder = 'Search by name...',
+  nameMaxLength = 1000,
   projectPlaceholder = 'Filter by project...',
   children,
   className = '',
@@ -33,21 +35,27 @@ export function FilterBar({
         <span className="form-label">{nameLabel}</span>
         <input
           placeholder={namePlaceholder}
-          maxLength={1000}
+          maxLength={nameMaxLength}
           disabled={disabled}
           value={nameValue}
-          onChange={e => { if (!disabled) onNameChange(e.target.value); }}
+          onChange={(e) => {
+            if (!disabled) onNameChange(e.target.value);
+          }}
         />
       </label>
-      {onProjectChange && <label className="filter-project">
-        <span className="form-label">{projectLabel}</span>
-        <input
-          placeholder={projectPlaceholder}
-          disabled={disabled}
-          value={projectValue ?? ''}
-          onChange={e => { if (!disabled) onProjectChange(e.target.value); }}
-        />
-      </label>}
+      {onProjectChange && (
+        <label className="filter-project">
+          <span className="form-label">{projectLabel}</span>
+          <input
+            placeholder={projectPlaceholder}
+            disabled={disabled}
+            value={projectValue ?? ''}
+            onChange={(e) => {
+              if (!disabled) onProjectChange(e.target.value);
+            }}
+          />
+        </label>
+      )}
       {children}
     </div>
   );

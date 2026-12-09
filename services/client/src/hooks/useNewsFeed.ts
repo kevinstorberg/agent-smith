@@ -51,8 +51,9 @@ function validatePage(page: NewsFeedPage, beforeId?: number, offset = 0): void {
   }
 }
 
-export function useNewsFeed(followLatest: () => boolean) {
+export function useNewsFeed(followLatest: () => boolean, project = '') {
   const isMounted = usePageLifetime();
+  const activeProject = useRef(project);
   const [view, setView] = useState<FeedView>({
     page: null,
     beforeId: 1,
@@ -85,6 +86,25 @@ export function useNewsFeed(followLatest: () => boolean) {
     setView(next);
   }, []);
 
+  useLayoutEffect(() => {
+    activeProject.current = project;
+    latestRequest.current += 1;
+    navigationRequest.current += 1;
+    latestInFlight.current = null;
+    historyInFlight.current = false;
+    failedHistory.current = null;
+    latest.current = null;
+    newestSeen.current = 0;
+    commitView({ page: null, beforeId: 1, index: 0, mode: 'latest' });
+    setLatestId(0);
+    setRefreshing(false);
+    setNavigating(false);
+    setRefreshError(null);
+    setHistoryError(null);
+    setFailures(0);
+    setLastUpdated(null);
+  }, [project, commitView]);
+
   const showSnapshot = useCallback(
     (page: NewsFeedPage) => {
       commitView({
@@ -99,6 +119,7 @@ export function useNewsFeed(followLatest: () => boolean) {
 
   const refresh = useCallback(
     async ({ show = false, force = false } = {}) => {
+      if (project !== activeProject.current) return false;
       if (
         !force &&
         (latestInFlight.current !== null || historyInFlight.current)
@@ -108,7 +129,7 @@ export function useNewsFeed(followLatest: () => boolean) {
       latestInFlight.current = request;
       setRefreshing(true);
       try {
-        const page = await api.newsFeed.read();
+        const page = await api.newsFeed.read({ project });
         if (!isMounted() || request !== latestRequest.current) return false;
         validatePage(page);
         // A delayed snapshot must never replace updates observed by a newer read.
@@ -144,7 +165,7 @@ export function useNewsFeed(followLatest: () => boolean) {
         }
       }
     },
-    [isMounted, showSnapshot],
+    [isMounted, showSnapshot, project],
   );
 
   useEffect(() => {
@@ -164,6 +185,7 @@ export function useNewsFeed(followLatest: () => boolean) {
 
   const loadHistory = useCallback(
     async (target: HistoryRequest) => {
+      if (project !== activeProject.current) return false;
       const request = ++navigationRequest.current;
       latestRequest.current += 1;
       latestInFlight.current = null;
@@ -175,7 +197,7 @@ export function useNewsFeed(followLatest: () => boolean) {
       const { beforeId } = target;
       const offset = target.index * NEWS_FEED_PAGE_SIZE;
       try {
-        const page = await api.newsFeed.read(beforeId, offset);
+        const page = await api.newsFeed.read({ beforeId, offset, project });
         if (!isMounted() || request !== navigationRequest.current) return false;
         validatePage(page, beforeId, offset);
         commitView({ ...target, page, mode: 'history' });
@@ -195,7 +217,7 @@ export function useNewsFeed(followLatest: () => boolean) {
         }
       }
     },
-    [commitView, isMounted],
+    [commitView, isMounted, project],
   );
 
   async function goToPage(offset: number) {

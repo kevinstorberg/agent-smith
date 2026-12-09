@@ -5,9 +5,15 @@ import { api, type NewsFeedInput, type NewsFeedKind } from '../api';
 import { Pagination } from '../components/Pagination';
 import { MessageCard } from '../components/MessageCard';
 import { DictationButton } from '../components/DictationButton';
-import { COMPOSER_MAX_LENGTH, NEWS_FEED_PAGE_SIZE } from '../constants';
+import { FilterBar } from '../components/FilterBar';
+import {
+  COMPOSER_MAX_LENGTH,
+  NEWS_FEED_PAGE_SIZE,
+  NEWS_FEED_LABEL_MAX_LENGTH,
+} from '../constants';
 import { useNewsFeed } from '../hooks/useNewsFeed';
 import { usePageLifetime } from '../hooks/usePageLifetime';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import './newsFeed.css';
 
 const UPDATE_TYPES: { value: NewsFeedKind; label: string }[] = [
@@ -21,7 +27,10 @@ const UPDATE_TYPES: { value: NewsFeedKind; label: string }[] = [
 export function NewsFeedPage() {
   const [body, setBody] = useState('');
   const [kind, setKind] = useState<NewsFeedKind>('progress');
-  const [project, setProject] = useState('');
+  const [postProject, setPostProject] = useState('');
+  const [filterProject, setFilterProject] = useState('');
+  const queryProject = useDebouncedValue(filterProject.trim());
+  const filterPending = queryProject !== filterProject.trim();
   const [handoffTo, setHandoffTo] = useState('');
   const [saving, setSaving] = useState(false);
   const [dictating, setDictating] = useState(false);
@@ -34,17 +43,26 @@ export function NewsFeedPage() {
   const pane = useRef<HTMLDivElement>(null);
   const isMounted = usePageLifetime();
   const hasDraft = Boolean(
-    body.trim() || project.trim() || handoffTo.trim() || kind !== 'progress',
+    body.trim() ||
+    postProject.trim() ||
+    handoffTo.trim() ||
+    kind !== 'progress',
   );
   const feed = useNewsFeed(() => {
     const element = pane.current;
     return (
       !hasDraft &&
       !dictating &&
+      !filterPending &&
       (!element ||
         element.scrollHeight - element.scrollTop - element.clientHeight <= 80)
     );
-  });
+  }, queryProject);
+  const currentRefreshAfterPost = useRef(feed.refreshAfterPost);
+  useLayoutEffect(() => {
+    currentRefreshAfterPost.current = feed.refreshAfterPost;
+  }, [feed.refreshAfterPost]);
+  const page = filterPending ? null : feed.page;
 
   useLayoutEffect(() => {
     const element = pane.current;
@@ -73,7 +91,7 @@ export function NewsFeedPage() {
     const fields = {
       body: body.trim(),
       kind,
-      project: project.trim(),
+      project: postProject.trim(),
       handoff_to: kind === 'handoff' ? handoffTo.trim() : '',
     };
     const signature = JSON.stringify(fields);
@@ -100,13 +118,13 @@ export function NewsFeedPage() {
     submission.current = null;
     setBody('');
     setKind('progress');
-    setProject('');
+    setPostProject('');
     setHandoffTo('');
     setPublished(true);
     savingRef.current = false;
     setSaving(false);
     // Publication is already confirmed; a failed refresh must not become a failed send.
-    const refreshed = await feed.refreshAfterPost();
+    const refreshed = await currentRefreshAfterPost.current();
     if (refreshed && isMounted()) focusLatest();
   }
 
@@ -121,18 +139,39 @@ export function NewsFeedPage() {
         </div>
       </header>
 
+      <FilterBar
+        className="news-feed-filters"
+        nameLabel="Filter by project"
+        namePlaceholder="All projects (exact name)"
+        nameMaxLength={NEWS_FEED_LABEL_MAX_LENGTH}
+        nameValue={filterProject}
+        onNameChange={setFilterProject}
+      >
+        <button
+          type="button"
+          className="btn"
+          aria-label="Clear project filter"
+          disabled={!filterProject}
+          onClick={() => setFilterProject('')}
+        >
+          Clear
+        </button>
+      </FilterBar>
+
       <section className="chat-room news-feed-panel">
         <div className="news-feed-status">
           <span role="status">
-            {feed.paused
-              ? 'Updates paused'
-              : feed.refreshError
-                ? 'Reconnecting...'
-                : feed.lastUpdated
-                  ? 'Live updates'
-                  : 'Connecting...'}
+            {filterPending
+              ? 'Updating project filter...'
+              : feed.paused
+                ? 'Updates paused'
+                : feed.refreshError
+                  ? 'Reconnecting...'
+                  : feed.lastUpdated
+                    ? 'Live updates'
+                    : 'Connecting...'}
           </span>
-          {feed.lastUpdated && (
+          {!filterPending && feed.lastUpdated && (
             <span>
               Last updated{' '}
               <time dateTime={feed.lastUpdated.toISOString()}>
@@ -141,7 +180,7 @@ export function NewsFeedPage() {
             </span>
           )}
         </div>
-        {feed.refreshError && (
+        {!filterPending && feed.refreshError && (
           <div className="news-feed-error" role="alert">
             <span>
               {feed.page
@@ -163,7 +202,7 @@ export function NewsFeedPage() {
             </button>
           </div>
         )}
-        {feed.historyError && (
+        {!filterPending && feed.historyError && (
           <div className="news-feed-error" role="alert">
             <span>
               Could not load that page; your current updates are still here.
@@ -181,9 +220,9 @@ export function NewsFeedPage() {
         )}
 
         <div className="news-feed-toolbar">
-          {feed.page && (
+          {page && (
             <Pagination
-              total={feed.page.total}
+              total={page.total}
               limit={NEWS_FEED_PAGE_SIZE}
               offset={(feed.pageNumber - 1) * NEWS_FEED_PAGE_SIZE}
               disabled={feed.navigating}
@@ -192,7 +231,7 @@ export function NewsFeedPage() {
               }}
             />
           )}
-          {(feed.hasNew || feed.browsingHistory) && (
+          {!filterPending && (feed.hasNew || feed.browsingHistory) && (
             <button
               className="btn btn-primary"
               onClick={() => {
@@ -210,17 +249,21 @@ export function NewsFeedPage() {
             aria-label="News feed updates"
             tabIndex={0}
             ref={pane}
-            aria-busy={feed.navigating || (!feed.page && feed.refreshing)}
+            aria-busy={
+              filterPending || feed.navigating || (!page && feed.refreshing)
+            }
           >
-            {!feed.page && !feed.refreshError && (
+            {!page && (!feed.refreshError || filterPending) && (
               <p className="chat-empty">Loading updates...</p>
             )}
-            {feed.page?.items.length === 0 && (
+            {page?.items.length === 0 && (
               <p className="chat-empty">
-                No updates yet. Share what you’re working on.
+                {queryProject
+                  ? 'No updates for this project.'
+                  : 'No updates yet. Share what you’re working on.'}
               </p>
             )}
-            {[...(feed.page?.items ?? [])].reverse().map((update) => (
+            {[...(page?.items ?? [])].reverse().map((update) => (
               <MessageCard
                 key={update.id}
                 author={update.author}
@@ -286,10 +329,10 @@ export function NewsFeedPage() {
                 <span className="form-label">Project (optional)</span>
                 <input
                   className="input"
-                  value={project}
+                  value={postProject}
                   disabled={saving}
-                  maxLength={200}
-                  onChange={(event) => setProject(event.target.value)}
+                  maxLength={NEWS_FEED_LABEL_MAX_LENGTH}
+                  onChange={(event) => setPostProject(event.target.value)}
                   placeholder="A project or repository"
                 />
               </label>
@@ -301,7 +344,7 @@ export function NewsFeedPage() {
                     value={handoffTo}
                     disabled={saving}
                     required
-                    maxLength={200}
+                    maxLength={NEWS_FEED_LABEL_MAX_LENGTH}
                     onChange={(event) => setHandoffTo(event.target.value)}
                     placeholder="Agent, person, or team"
                   />

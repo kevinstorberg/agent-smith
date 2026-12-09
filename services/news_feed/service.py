@@ -39,13 +39,19 @@ def read_feed(query: ReadFeed | dict[str, Any] | None = None) -> dict[str, Any]:
         if isinstance(query, ReadFeed)
         else ({} if query is None else query)
     )
-    condition, parameters = "", []
+    clauses, parameters = [], []
     order = "DESC"
     if query.before_id is not None:
-        condition, parameters = "WHERE id < %s", [query.before_id]
+        clauses.append("id < %s")
+        parameters.append(query.before_id)
     elif query.after_id is not None:
-        condition, parameters = "WHERE id > %s", [query.after_id]
+        clauses.append("id > %s")
+        parameters.append(query.after_id)
         order = "ASC"
+    if query.project is not None:
+        clauses.append("lower(project) = lower(%s)")
+        parameters.append(query.project)
+    condition = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     with (
         get_connection() as connection,
         connection.cursor(cursor_factory=RealDictCursor) as cursor,

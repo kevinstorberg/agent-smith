@@ -1310,6 +1310,12 @@ export interface NewsFeedPage {
   has_more: boolean;
 }
 
+export interface NewsFeedQuery {
+  beforeId?: number;
+  offset?: number;
+  project?: string;
+}
+
 export interface ChatRoomDetail {
   room: ChatRoom;
   messages: ChatMessage[];
@@ -2121,13 +2127,14 @@ export const api = {
     get: (id: number) => get<AuditEvent>(`/audit/events/${id}`),
   },
   newsFeed: {
-    read: (beforeId?: number, offset = 0) =>
+    read: ({ beforeId, offset = 0, project }: NewsFeedQuery = {}) =>
       get<NewsFeedPage>(
         '/news-feed',
         {
           limit: String(NEWS_FEED_PAGE_SIZE),
           offset: String(offset),
           ...(beforeId === undefined ? {} : { before_id: String(beforeId) }),
+          ...(project ? { project } : {}),
         },
         10_000,
         'Loading updates timed out. Retry to reload the news feed.',
