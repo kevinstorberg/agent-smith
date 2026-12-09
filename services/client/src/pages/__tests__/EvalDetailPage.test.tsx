@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '../../test-utils';
 import { EvalDetailPage } from '../EvalDetailPage';
+import { PageRefreshProvider } from '../../context/PageRefreshContext';
+import { usePageRefresh } from '../../context/usePageRefresh';
 
 vi.mock('react-markdown', () => ({
   default: ({ children }: any) => <div data-testid="markdown">{children}</div>,
@@ -63,6 +65,32 @@ beforeEach(() => {
 });
 
 describe('EvalDetailPage', () => {
+  it('shows failed assistant refreshes, retains the last result and retries safely', async () => {
+    function Signal() {
+      const { refreshPage } = usePageRefresh();
+      return <button onClick={refreshPage}>Assistant completed</button>;
+    }
+    renderWithProviders(
+      <PageRefreshProvider>
+        <Signal />
+        <EvalDetailPage />
+      </PageRefreshProvider>,
+    );
+    await screen.findByText('Test Scenario');
+    mockGet.mockRejectedValueOnce(new Error('Read temporarily unavailable'));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Assistant completed' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Read temporarily unavailable',
+    );
+    expect(screen.getByText('Test Scenario')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument(),
+    );
+    expect(mockGet).toHaveBeenCalledTimes(3);
+  });
   it('shows loading state before data loads', () => {
     mockGet.mockReturnValue(new Promise(() => {}));
 
@@ -132,7 +160,9 @@ describe('EvalDetailPage', () => {
 
     fireEvent.click(screen.getByText('Agent Output'));
 
-    expect(screen.getByTestId('markdown')).toHaveTextContent('# Agent output markdown');
+    expect(screen.getByTestId('markdown')).toHaveTextContent(
+      '# Agent output markdown',
+    );
   });
 
   it('switches to Raw JSON tab', async () => {

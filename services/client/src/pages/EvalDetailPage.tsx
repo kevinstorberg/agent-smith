@@ -24,9 +24,19 @@ export function EvalDetailPage() {
     enabled: Boolean(id),
   });
 
-  if (!run) {
-    return <div className="loading">{read.error || 'Loading...'}</div>;
-  }
+  const readError = read.error && (
+    <div role="alert">
+      Could not refresh this result: {read.error}{' '}
+      <button
+        className="btn"
+        disabled={read.loading}
+        onClick={() => void read.refresh({ showLoading: false })}
+      >
+        Retry
+      </button>
+    </div>
+  );
+  if (!run) return readError || <div className="loading">Loading...</div>;
 
   const results = run.results ?? [];
   const avgScore = results.length
@@ -37,6 +47,7 @@ export function EvalDetailPage() {
 
   return (
     <div>
+      {readError}
       <div
         style={{
           marginBottom: 24,
