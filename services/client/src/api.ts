@@ -47,7 +47,7 @@ function isAborted(error: unknown): boolean {
   );
 }
 
-async function request<T>(
+export async function request<T>(
   input: string,
   options?: RequestInit,
   timeoutMs?: number,

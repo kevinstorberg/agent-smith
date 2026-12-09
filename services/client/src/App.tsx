@@ -34,6 +34,7 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { Sidebar } from './components/Sidebar';
 import { NotificationBar } from './components/NotificationBar';
 import { NotificationProvider } from './context/NotificationContext';
+import { AssistantDock } from './components/AssistantDock';
 
 function LegacyProfileRedirect() {
   const { id } = useParams();
@@ -211,6 +212,7 @@ export default function App() {
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </main>
+        <AssistantDock />
       </div>
     </NotificationProvider>
   );

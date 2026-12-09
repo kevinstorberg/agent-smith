@@ -13,7 +13,7 @@ from pydantic import (
     model_validator,
 )
 
-from scripts.shared.agents import AGENT_TARGETS
+from scripts.shared.agents import POSTING_AGENTS
 
 MAX_BODY_LENGTH = 8_000
 MAX_LABEL_LENGTH = 200
@@ -104,6 +104,8 @@ class AgentPostUpdate(PostUpdate):
     @field_validator("agent")
     @classmethod
     def calling_agent(cls, value: str) -> str:
-        if value not in AGENT_TARGETS:
-            raise ValueError(f"agent must be one of {', '.join(sorted(AGENT_TARGETS))}")
+        if value not in POSTING_AGENTS:
+            raise ValueError(
+                f"agent must be one of {', '.join(sorted(POSTING_AGENTS))}"
+            )
         return value

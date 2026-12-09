@@ -10,14 +10,11 @@ from services.api.models.action_item_proposal import (
     PROPOSAL_SORTS,
     ACTION_ITEM_PROPOSAL_STATUSES,
     count_by_status,
-    get_proposal,
-    list_proposals,
 )
 from services.api.models.shared.listing import sort_pattern
 from services.api.routers.base import (
     delete_response,
     query_result,
-    require_found,
     resolve_proposal,
 )
 
@@ -36,10 +33,14 @@ def list_all(
         raise HTTPException(
             422, f"status must be one of {ACTION_ITEM_PROPOSAL_STATUSES}"
         )
-    items, total = query_result(
-        list_proposals, status=status, limit=limit, offset=offset, q=q, sort=sort
+    return query_result(
+        proposals.list_for_review,
+        status=status,
+        limit=limit,
+        offset=offset,
+        q=q,
+        sort=sort,
     )
-    return {"items": proposals.review_details(items), "total": total}
 
 
 @router.get("/counts")
@@ -49,13 +50,7 @@ def counts():
 
 @router.get("/{proposal_id}")
 def get_one(proposal_id: int = Path(gt=0)):
-    proposal = require_found(
-        get_proposal(proposal_id), "Action Item proposal", proposal_id
-    )
-    return {
-        **proposals.review_details([proposal])[0],
-        "current_target": proposals.current_target(proposal),
-    }
+    return resolve_proposal(proposals.get_for_review, proposal_id)
 
 
 @router.post("/{proposal_id}/approve")

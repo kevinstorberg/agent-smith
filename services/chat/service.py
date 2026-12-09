@@ -6,12 +6,16 @@ from typing import Any
 
 from psycopg2.extras import RealDictCursor
 
-from scripts.shared.agents import AGENT_TARGETS
+from scripts.shared.agents import POSTING_AGENTS
 from services.chat.participants import find_participant
 from services.db import get_connection
 from services.api.models.shared.listing import search_pattern, sort_clause
 
-CHAT_SORTS = {"updated": "updated_at DESC, id DESC", "newest": "created_at DESC, id DESC", "name": "lower(topic), id"}
+CHAT_SORTS = {
+    "updated": "updated_at DESC, id DESC",
+    "newest": "created_at DESC, id DESC",
+    "name": "lower(topic), id",
+}
 
 MAX_TOPIC_LENGTH = 200
 MAX_CONTEXT_LENGTH = 20_000
@@ -69,7 +73,9 @@ def _room_view(row: dict[str, Any]) -> dict[str, Any]:
 
 def create_room(topic: str, context: str = "") -> dict[str, Any]:
     clean_topic = _bounded_text(topic, "topic", MAX_TOPIC_LENGTH, required=True)
-    clean_context = _bounded_text(context, "context", MAX_CONTEXT_LENGTH, required=False)
+    clean_context = _bounded_text(
+        context, "context", MAX_CONTEXT_LENGTH, required=False
+    )
     with get_connection() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute(
@@ -85,7 +91,14 @@ def create_room(topic: str, context: str = "") -> dict[str, Any]:
     return _room_view(dict(room))
 
 
-def list_rooms(limit: int = 50, offset: int = 0, *, q: str | None = None, status: str | None = None, sort: str = "updated") -> tuple[list[dict[str, Any]], int]:
+def list_rooms(
+    limit: int = 50,
+    offset: int = 0,
+    *,
+    q: str | None = None,
+    status: str | None = None,
+    sort: str = "updated",
+) -> tuple[list[dict[str, Any]], int]:
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
         raise ValueError("limit must be an integer between 1 and 100")
     _non_negative_id(offset, "offset")
@@ -119,7 +132,9 @@ def list_rooms(limit: int = 50, offset: int = 0, *, q: str | None = None, status
 def update_room(room_id: int, topic: str, context: str = "") -> dict[str, Any]:
     _positive_id(room_id, "room_id")
     clean_topic = _bounded_text(topic, "topic", MAX_TOPIC_LENGTH, required=True)
-    clean_context = _bounded_text(context, "context", MAX_CONTEXT_LENGTH, required=False)
+    clean_context = _bounded_text(
+        context, "context", MAX_CONTEXT_LENGTH, required=False
+    )
     with get_connection() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute(
@@ -156,7 +171,9 @@ def _require_room(cur, room_id: int) -> dict[str, Any]:
     return dict(row)
 
 
-def _message_page(cur, room_id: int, after_message_id: int) -> tuple[list[dict[str, Any]], bool]:
+def _message_page(
+    cur, room_id: int, after_message_id: int
+) -> tuple[list[dict[str, Any]], bool]:
     cur.execute(
         """
         SELECT * FROM chat_messages
@@ -214,9 +231,13 @@ def _post_message(room_id: int, author: str, body: str) -> dict[str, Any]:
                 (room_id, author, clean_body),
             )
             message = cur.fetchone()
-            cur.execute("UPDATE chat_rooms SET updated_at = now() WHERE id = %s", (room_id,))
+            cur.execute(
+                "UPDATE chat_rooms SET updated_at = now() WHERE id = %s", (room_id,)
+            )
     result = _serialize(dict(message))
-    assert result["id"] > 0 and result["room_id"] == room_id, "chat message insert failed"
+    assert result["id"] > 0 and result["room_id"] == room_id, (
+        "chat message insert failed"
+    )
     return result
 
 
@@ -225,9 +246,9 @@ def post_user_message(room_id: int, body: str) -> dict[str, Any]:
 
 
 def post_agent_message(room_id: int, agent: str, body: str) -> dict[str, Any]:
-    if agent not in AGENT_TARGETS:
+    if agent not in POSTING_AGENTS:
         raise ValueError(
-            f"agent must be one of {', '.join(sorted(AGENT_TARGETS))}; got {agent!r}"
+            f"agent must be one of {', '.join(sorted(POSTING_AGENTS))}; got {agent!r}"
         )
     return _post_message(room_id, agent, body)
 

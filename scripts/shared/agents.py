@@ -98,6 +98,9 @@ _REPO_SUBDIRS: dict[str, dict[str, str]] = {
 }
 
 
+POSTING_AGENTS = frozenset(AGENT_TARGETS) | {"smith"}
+
+
 def repo_config(agent: str, repo_path: str) -> dict[str, str]:
     assert Path(repo_path).is_absolute(), f"repo_path must be absolute: {repo_path}"
     base = _REPO_SUBDIRS.get(agent, {})
