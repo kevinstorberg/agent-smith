@@ -118,3 +118,55 @@ it('ignores a history read arriving during submission and prevents a second Ente
   expect(sends).toBe(1);
   await act(async () => releaseSend(await json(snapshot)));
 });
+
+it('keeps completed tool receipts beside their original turn before later replies', async () => {
+  localStorage.setItem('smith-conversation', id);
+  const state = {
+    ...snapshot,
+    messages: [
+      { type: 'human', data: { content: 'Create the first task' } },
+      { type: 'ai', data: { content: '', tool_calls: [{ id: 'first-call' }] } },
+      { type: 'tool', data: { content: 'created' } },
+      { type: 'ai', data: { content: 'The first task is ready.' } },
+      { type: 'human', data: { content: 'What next?' } },
+      {
+        type: 'ai',
+        data: { content: 'Latest reply stays after the receipt.' },
+      },
+    ],
+    actions: [
+      {
+        id: 'first-action',
+        call_id: 'first-call',
+        name: 'First task receipt',
+        status: 'completed',
+        arguments: { title: 'First task' },
+        result: null,
+        expires_at: '2099-01-01T00:00:00Z',
+      },
+    ],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((path: string) =>
+      json(
+        path.endsWith('/config')
+          ? { model: 'device model', profile: 'company', region: 'us-east-1' }
+          : path.endsWith('/tools')
+            ? { servers: [] }
+            : state,
+      ),
+    ),
+  );
+  render(<AssistantDock />);
+  fireEvent.click(screen.getByRole('button', { name: 'Ask Smith' }));
+  await screen.findByText('Latest reply stays after the receipt.');
+  const text = screen.getByLabelText('Assistant conversation').textContent!;
+  expect(text.indexOf('First task receipt')).toBeLessThan(
+    text.indexOf('The first task is ready.'),
+  );
+  expect(text.indexOf('The first task is ready.')).toBeLessThan(
+    text.indexOf('Latest reply'),
+  );
+  expect(screen.getAllByText('First task receipt')).toHaveLength(1);
+});

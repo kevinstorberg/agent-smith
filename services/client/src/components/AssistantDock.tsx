@@ -1,19 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ActionReceiptCard,
+  type AssistantAction as Action,
+} from './ActionReceiptCard';
 import { DictationButton } from './DictationButton';
 import { MessageCard } from './MessageCard';
 import './assistant.css';
 
-type Action = {
-  id: string;
-  name: string;
-  status: string;
-  arguments: Record<string, unknown>;
-  result: string | null;
-  expires_at: string;
-};
 type Snapshot = {
   id: string;
-  messages: { type: string; data: { content: unknown } }[];
+  messages: {
+    type: string;
+    data: { content: unknown; tool_calls?: { id: string }[] };
+  }[];
   turn: { status: string; error: string | null } | null;
   actions: Action[];
 };
@@ -321,6 +320,23 @@ export function AssistantDock() {
     }
   }
 
+  const linkedCalls = new Set(
+    snapshot?.messages.flatMap(
+      (message) => message.data.tool_calls?.map((call) => call.id) ?? [],
+    ),
+  );
+  function renderAction(action: Action) {
+    return (
+      <ActionReceiptCard
+        key={action.id}
+        action={action}
+        busy={busy}
+        workingAction={workingAction}
+        onDecision={(value, apply) => void decide(value, apply)}
+      />
+    );
+  }
+
   return (
     <div className="assistant-dock">
       {open && (
@@ -431,64 +447,33 @@ export function AssistantDock() {
                 update your harness, or create a chat.
               </p>
             )}
-            {snapshot?.messages.map((message, index) =>
-              typeof message.data.content === 'string' &&
-              message.data.content &&
-              ['human', 'ai'].includes(message.type) &&
-              !message.data.content.startsWith(
-                'Confirmed MCP action receipt:',
-              ) ? (
-                <MessageCard
-                  key={index}
-                  author={message.type === 'human' ? 'user' : 'smith'}
-                  body={message.data.content}
-                />
-              ) : null,
-            )}
+            {snapshot?.messages.map((message, index) => (
+              <Fragment key={index}>
+                {typeof message.data.content === 'string' &&
+                  message.data.content &&
+                  ['human', 'ai'].includes(message.type) &&
+                  !message.data.content.startsWith(
+                    'Confirmed MCP action receipt:',
+                  ) && (
+                    <MessageCard
+                      author={message.type === 'human' ? 'user' : 'smith'}
+                      body={message.data.content}
+                    />
+                  )}
+                {snapshot.actions
+                  .filter((action) =>
+                    message.data.tool_calls?.some(
+                      (call) => call.id === action.call_id,
+                    ),
+                  )
+                  .map(renderAction)}
+              </Fragment>
+            ))}
             {snapshot?.actions
+              .filter((action) => !linkedCalls.has(action.call_id ?? ''))
               .slice()
               .reverse()
-              .map((action) => (
-                <article key={action.id} className="assistant-action">
-                  <strong>{action.name}</strong>
-                  <p>
-                    {action.status === 'pending'
-                      ? 'Review this change before applying it.'
-                      : action.status}
-                  </p>
-                  <details open={action.status === 'pending'}>
-                    <summary>Details</summary>
-                    <pre>{JSON.stringify(action.arguments, null, 2)}</pre>
-                    {action.result && <pre>{action.result}</pre>}
-                  </details>
-                  {action.status === 'pending' && (
-                    <>
-                      <small>
-                        Expires{' '}
-                        {new Date(action.expires_at).toLocaleTimeString()}
-                      </small>
-                      <div className="assistant-action-buttons">
-                        <button
-                          className="btn btn-secondary btn-sm"
-                          type="button"
-                          disabled={busy || Boolean(workingAction)}
-                          onClick={() => void decide(action, true)}
-                        >
-                          Apply
-                        </button>
-                        <button
-                          className="btn btn-secondary btn-sm"
-                          type="button"
-                          disabled={Boolean(workingAction)}
-                          onClick={() => void decide(action, false)}
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </article>
-              ))}
+              .map(renderAction)}
             {busy && <p role="status">Smith is working…</p>}
             {snapshot?.turn?.error && (
               <p role="status">{snapshot.turn.error}</p>

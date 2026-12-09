@@ -105,5 +105,7 @@ class AgentPostUpdate(PostUpdate):
     @classmethod
     def calling_agent(cls, value: str) -> str:
         if value not in POSTING_AGENTS:
-            raise ValueError(f"agent must be one of {', '.join(sorted(POSTING_AGENTS))}")
+            raise ValueError(
+                f"agent must be one of {', '.join(sorted(POSTING_AGENTS))}"
+            )
         return value
