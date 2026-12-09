@@ -6,7 +6,11 @@ import { Pagination } from '../components/Pagination';
 import { MessageCard } from '../components/MessageCard';
 import { DictationButton } from '../components/DictationButton';
 import { FilterBar } from '../components/FilterBar';
-import { COMPOSER_MAX_LENGTH, NEWS_FEED_PAGE_SIZE } from '../constants';
+import {
+  COMPOSER_MAX_LENGTH,
+  NEWS_FEED_PAGE_SIZE,
+  NEWS_FEED_LABEL_MAX_LENGTH,
+} from '../constants';
 import { useNewsFeed } from '../hooks/useNewsFeed';
 import { usePageLifetime } from '../hooks/usePageLifetime';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
@@ -139,7 +143,7 @@ export function NewsFeedPage() {
         className="news-feed-filters"
         nameLabel="Filter by project"
         namePlaceholder="All projects (exact name)"
-        nameMaxLength={200}
+        nameMaxLength={NEWS_FEED_LABEL_MAX_LENGTH}
         nameValue={filterProject}
         onNameChange={setFilterProject}
       >
@@ -327,7 +331,7 @@ export function NewsFeedPage() {
                   className="input"
                   value={postProject}
                   disabled={saving}
-                  maxLength={200}
+                  maxLength={NEWS_FEED_LABEL_MAX_LENGTH}
                   onChange={(event) => setPostProject(event.target.value)}
                   placeholder="A project or repository"
                 />
@@ -340,7 +344,7 @@ export function NewsFeedPage() {
                     value={handoffTo}
                     disabled={saving}
                     required
-                    maxLength={200}
+                    maxLength={NEWS_FEED_LABEL_MAX_LENGTH}
                     onChange={(event) => setHandoffTo(event.target.value)}
                     placeholder="Agent, person, or team"
                   />
