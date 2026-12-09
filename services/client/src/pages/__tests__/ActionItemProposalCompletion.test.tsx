@@ -9,7 +9,7 @@ import { actionItemProposal } from './actionItemProposalFixture';
 import { epicGroup } from './actionItemEpicFixture';
 import { deferred } from './actionItemFixture';
 import { epicReference } from '../../utils/actionItemEpics';
-import { chooseEpic } from '../../test-utils/epicPicker';
+import { chooseEpic, findEpicChoice } from '../../test-utils/epicPicker';
 
 vi.mock('../../api', async (original) => {
   const actual = await original<typeof import('../../api')>();
@@ -105,7 +105,7 @@ for (const view of ['list', 'detail'] as const) {
     it('cancels without an API decision and accepts exactly once with complete:true and reviewed placement', async () => {
       renderPage(view);
       const select = await screen.findByRole('button', { name: /Epic for/ });
-      await waitFor(() => expect(select).toBeEnabled());
+      await findEpicChoice(select, destination.title);
       chooseEpic(select, '10');
       vi.mocked(window.confirm).mockReturnValueOnce(false);
       fireEvent.click(done());
@@ -131,11 +131,15 @@ for (const view of ['list', 'detail'] as const) {
     it.each([409, 504])(
       'retains the same completion and placement intent on an explicit retry after%s',
       async (status) => {
+        const catalog = deferred<{ items: (typeof destination)[] }>();
+        vi.mocked(api.actionItemEpics.list).mockReturnValue(catalog.promise);
         vi.mocked(api.actionItemProposals.approve).mockRejectedValueOnce(
           new ApiError('Completion was not confirmed', status),
         );
         renderPage(view);
         const select = await screen.findByRole('button', { name: /Epic for/ });
+        await act(async () => catalog.resolve({ items: [destination] }));
+        await findEpicChoice(select, destination.title);
         chooseEpic(select, '10');
         fireEvent.click(done());
         await screen.findByText(/Completion was not confirmed/);
