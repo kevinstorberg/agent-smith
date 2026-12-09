@@ -2,7 +2,8 @@
   position: fixed;
   right: max(18px, env(safe-area-inset-right));
   bottom: max(16px, env(safe-area-inset-bottom));
-  z-index: 100;
+  /* Existing menus and confirmations must stay above the floating dock. */
+  z-index: 20;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
