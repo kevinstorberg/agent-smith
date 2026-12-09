@@ -21,10 +21,21 @@ beforeEach(() => {
 
 describe('News Feed API', () => {
   it('explains read and ambiguous post timeouts without discarding the retry receipt', async () => {
-    globalThis.fetch = vi.fn().mockRejectedValue(new DOMException('Deadline', 'TimeoutError'));
-    await expect(api.newsFeed.read()).rejects.toThrow('Loading updates timed out. Retry');
-    await expect(api.newsFeed.post({ body: 'Progress', kind: 'progress', project: '', handoff_to: '',
-      request_id: 'b658d837-f204-4573-8d40-4a2138f2417e' })).rejects.toThrow('Retry this unchanged draft to confirm publication');
+    globalThis.fetch = vi
+      .fn()
+      .mockRejectedValue(new DOMException('Deadline', 'TimeoutError'));
+    await expect(api.newsFeed.read()).rejects.toThrow(
+      'Loading updates timed out. Retry',
+    );
+    await expect(
+      api.newsFeed.post({
+        body: 'Progress',
+        kind: 'progress',
+        project: '',
+        handoff_to: '',
+        request_id: 'b658d837-f204-4573-8d40-4a2138f2417e',
+      }),
+    ).rejects.toThrow('Retry this unchanged draft to confirm publication');
     expect(globalThis.fetch).toHaveBeenCalledTimes(2);
   });
   it('bounds latest, history, and post requests to ten seconds and preserves the retry UUID', async () => {
@@ -32,16 +43,26 @@ describe('News Feed API', () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout');
     await api.newsFeed.read();
     await api.newsFeed.read(41);
-    const payload = { body: 'Found the cause', kind: 'discovery' as const, project: 'agent-smith',
-      handoff_to: '', request_id: 'b658d837-f204-4573-8d40-4a2138f2417e' };
+    const payload = {
+      body: 'Found the cause',
+      kind: 'discovery' as const,
+      project: 'agent-smith',
+      handoff_to: '',
+      request_id: 'b658d837-f204-4573-8d40-4a2138f2417e',
+    };
     await api.newsFeed.post(payload);
     const calls = vi.mocked(globalThis.fetch).mock.calls;
-    expect(Object.fromEntries(new URL(String(calls[0][0])).searchParams)).toEqual({ limit: '20' });
-    expect(Object.fromEntries(new URL(String(calls[1][0])).searchParams)).toEqual({ limit: '20', before_id: '41' });
+    expect(
+      Object.fromEntries(new URL(String(calls[0][0])).searchParams),
+    ).toEqual({ limit: '20' });
+    expect(
+      Object.fromEntries(new URL(String(calls[1][0])).searchParams),
+    ).toEqual({ limit: '20', before_id: '41' });
     expect(calls[2][0]).toBe('/api/news-feed');
     expect(JSON.parse(String(calls[2][1]?.body))).toEqual(payload);
     expect(timeout.mock.calls).toEqual([[10_000], [10_000], [10_000]]);
-    for (const [, options] of calls) expect(options?.signal).toBeInstanceOf(AbortSignal);
+    for (const [, options] of calls)
+      expect(options?.signal).toBeInstanceOf(AbortSignal);
   });
 });
 

@@ -1,27 +1,61 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, type NewsFeedPage as FeedPage, type NewsFeedUpdate } from '../../api';
+import {
+  api,
+  type NewsFeedPage as FeedPage,
+  type NewsFeedUpdate,
+} from '../../api';
 import { renderWithProviders } from '../../test-utils';
 import { NewsFeedPage } from '../NewsFeedPage';
 
-vi.mock('../../api', () => ({ api: { newsFeed: { read: vi.fn(), post: vi.fn() } } }));
+vi.mock('../../api', () => ({
+  api: { newsFeed: { read: vi.fn(), post: vi.fn() } },
+}));
 
-function update(id: number, overrides: Partial<NewsFeedUpdate> = {}): NewsFeedUpdate {
-  return { id, body: `Update ${id}`, author: 'codex', kind: 'progress', project: '', handoff_to: '',
+function update(
+  id: number,
+  overrides: Partial<NewsFeedUpdate> = {},
+): NewsFeedUpdate {
+  return {
+    id,
+    body: `Update ${id}`,
+    author: 'codex',
+    kind: 'progress',
+    project: '',
+    handoff_to: '',
     request_id: `00000000-0000-4000-8000-${String(id).padStart(12, '0')}`,
-    created_at: '2026-12-08T12:00:00Z', ...overrides };
+    created_at: '2026-12-08T12:00:00Z',
+    ...overrides,
+  };
 }
 
 function page(items: NewsFeedUpdate[], before?: number): FeedPage {
-  const matches = items.filter(item => before === undefined || item.id < before).sort((a, b) => b.id - a.id);
+  const matches = items
+    .filter((item) => before === undefined || item.id < before)
+    .sort((a, b) => b.id - a.id);
   const shown = matches.slice(0, 20);
-  return { items: shown, next_after_id: shown[0]?.id ?? 0, next_before_id: shown.at(-1)?.id ?? null, has_more: matches.length > 20 };
+  return {
+    items: shown,
+    next_after_id: shown[0]?.id ?? 0,
+    next_before_id: shown.at(-1)?.id ?? null,
+    has_more: matches.length > 20,
+  };
 }
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
   return { promise, resolve, reject };
 }
 
@@ -31,8 +65,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(Math, 'random').mockReturnValue(0);
   updates = Array.from({ length: 60 }, (_, index) => update(index + 1));
-  vi.mocked(api.newsFeed.read).mockImplementation(async before => page(updates, before));
-  vi.mocked(api.newsFeed.post).mockImplementation(async input => {
+  vi.mocked(api.newsFeed.read).mockImplementation(async (before) =>
+    page(updates, before),
+  );
+  vi.mocked(api.newsFeed.post).mockImplementation(async (input) => {
     const posted = update(updates.length + 1, { ...input, author: 'user' });
     updates.push(posted);
     return posted;
@@ -50,7 +86,9 @@ const input = () => screen.getByRole('textbox', { name: 'Update' });
 const post = () => screen.getByRole('button', { name: 'Post update' });
 const cards = () => within(pane()).queryAllByRole('article');
 async function tick(milliseconds = 3_000) {
-  await act(async () => { await vi.advanceTimersByTimeAsync(milliseconds); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(milliseconds);
+  });
 }
 async function renderFeed() {
   const view = renderWithProviders(<NewsFeedPage />);
@@ -60,21 +98,36 @@ async function renderFeed() {
 
 describe('NewsFeedPage', () => {
   it('shows the latest twenty updates with full dates and safe clickable Markdown', async () => {
-    updates[59] = update(60, { kind: 'handoff', project: 'agent-smith', handoff_to: 'claude',
-      body: 'Read [the PR](https://github.com/example/repo/pull/1). ![diagram](https://example.com/image.png) <script>unsafe()</script> [unsafe](javascript:alert(1))' });
+    updates[59] = update(60, {
+      kind: 'handoff',
+      project: 'agent-smith',
+      handoff_to: 'claude',
+      body: 'Read [the PR](https://github.com/example/repo/pull/1). ![diagram](https://example.com/image.png) <script>unsafe()</script> [unsafe](javascript:alert(1))',
+    });
     renderWithProviders(<NewsFeedPage />);
     const link = await screen.findByRole('link', { name: 'the PR' });
-    expect(link).toHaveAttribute('href', 'https://github.com/example/repo/pull/1');
+    expect(link).toHaveAttribute(
+      'href',
+      'https://github.com/example/repo/pull/1',
+    );
     expect(cards()).toHaveLength(20);
     expect(cards()[0].querySelector('time')).toHaveTextContent('2026');
-    expect(cards()[0].querySelector('time')).toHaveAttribute('datetime', updates[59].created_at);
+    expect(cards()[0].querySelector('time')).toHaveAttribute(
+      'datetime',
+      updates[59].created_at,
+    );
     expect(screen.getByText('Project: agent-smith')).toBeInTheDocument();
     expect(screen.getByText('Hand off to: claude')).toBeInTheDocument();
     expect(pane().querySelector('img')).toBeNull();
     expect(pane().querySelector('script')).toBeNull();
-    expect(screen.getByText('unsafe').closest('a')).not.toHaveAttribute('href', 'javascript:alert(1)');
+    expect(screen.getByText('unsafe').closest('a')).not.toHaveAttribute(
+      'href',
+      'javascript:alert(1)',
+    );
     expect(screen.queryByText('Update 40')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Close|New Room/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Close|New Room/ }),
+    ).not.toBeInTheDocument();
   });
 
   it('keeps older and newer pages pinned while fresh updates arrive', async () => {
@@ -126,14 +179,18 @@ describe('NewsFeedPage', () => {
     await tick();
     fireEvent.click(screen.getByRole('button', { name: 'Older' }));
     await screen.findByText('Update 40');
-    await act(async () => { stalePoll.resolve(page([...updates, update(61)])); });
+    await act(async () => {
+      stalePoll.resolve(page([...updates, update(61)]));
+    });
     expect(cards()[0]).toHaveTextContent('Update 40');
     const staleHistory = deferred<FeedPage>();
     vi.mocked(api.newsFeed.read).mockReturnValueOnce(staleHistory.promise);
     fireEvent.click(screen.getByRole('button', { name: 'Older' }));
     fireEvent.click(screen.getByRole('button', { name: 'Back to latest' }));
     await screen.findByText('Update 60');
-    await act(async () => { staleHistory.resolve(page(updates, 21)); });
+    await act(async () => {
+      staleHistory.resolve(page(updates, 21));
+    });
     expect(cards()[0]).toHaveTextContent('Update 60');
   });
 
@@ -142,7 +199,9 @@ describe('NewsFeedPage', () => {
     updates.push(update(61));
     await tick();
     expect(cards()[0]).toHaveTextContent('Update 61');
-    vi.mocked(api.newsFeed.read).mockResolvedValueOnce(page(updates.slice(0, 60)));
+    vi.mocked(api.newsFeed.read).mockResolvedValueOnce(
+      page(updates.slice(0, 60)),
+    );
     await tick();
     expect(cards()[0]).toHaveTextContent('Update 61');
   });
@@ -150,9 +209,13 @@ describe('NewsFeedPage', () => {
   it('pauses after three failed refreshes, preserves updates, and resumes on Retry', async () => {
     vi.useRealTimers();
     vi.useFakeTimers();
-    await act(async () => { renderWithProviders(<NewsFeedPage />); });
+    await act(async () => {
+      renderWithProviders(<NewsFeedPage />);
+    });
     expect(screen.getByText('Update 60')).toBeInTheDocument();
-    vi.mocked(api.newsFeed.read).mockRejectedValue(new Error('Service unavailable'));
+    vi.mocked(api.newsFeed.read).mockRejectedValue(
+      new Error('Service unavailable'),
+    );
     await tick();
     await tick();
     await tick();
@@ -162,8 +225,12 @@ describe('NewsFeedPage', () => {
     const attempts = vi.mocked(api.newsFeed.read).mock.calls.length;
     await tick(12_000);
     expect(api.newsFeed.read).toHaveBeenCalledTimes(attempts);
-    vi.mocked(api.newsFeed.read).mockImplementation(async before => page(updates, before));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+    vi.mocked(api.newsFeed.read).mockImplementation(async (before) =>
+      page(updates, before),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    });
     expect(screen.getByText('Live updates')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await tick();
@@ -183,22 +250,39 @@ describe('NewsFeedPage', () => {
 
   it('requires a handoff target and publishes the normalized payload with a UUID', async () => {
     await renderFeed();
-    fireEvent.change(screen.getByLabelText('Update type'), { target: { value: 'handoff' } });
-    fireEvent.change(input(), { target: { value: '  Please investigate the cache.  ' } });
+    fireEvent.change(screen.getByLabelText('Update type'), {
+      target: { value: 'handoff' },
+    });
+    fireEvent.change(input(), {
+      target: { value: '  Please investigate the cache.  ' },
+    });
     expect(post()).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Project (optional)'), { target: { value: ' agent-smith ' } });
-    fireEvent.change(screen.getByLabelText('Hand off to'), { target: { value: ' claude ' } });
+    fireEvent.change(screen.getByLabelText('Project (optional)'), {
+      target: { value: ' agent-smith ' },
+    });
+    fireEvent.change(screen.getByLabelText('Hand off to'), {
+      target: { value: ' claude ' },
+    });
     fireEvent.click(post());
     await screen.findByText('Update published.');
-    expect(api.newsFeed.post).toHaveBeenCalledWith({ body: 'Please investigate the cache.', kind: 'handoff',
-      project: 'agent-smith', handoff_to: 'claude', request_id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(api.newsFeed.post).toHaveBeenCalledWith({
+      body: 'Please investigate the cache.',
+      kind: 'handoff',
+      project: 'agent-smith',
+      handoff_to: 'claude',
+      request_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    });
     expect(input()).toHaveValue('');
-    expect(await screen.findByText('Please investigate the cache.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Please investigate the cache.'),
+    ).toBeInTheDocument();
   });
 
   it('reuses the UUID for ambiguous retries with the same normalized payload', async () => {
     await renderFeed();
-    vi.mocked(api.newsFeed.post).mockRejectedValue(new Error('The response timed out'));
+    vi.mocked(api.newsFeed.post).mockRejectedValue(
+      new Error('The response timed out'),
+    );
     fireEvent.change(input(), { target: { value: '  A useful discovery  ' } });
     fireEvent.click(post());
     await screen.findByRole('alert');
@@ -208,21 +292,29 @@ describe('NewsFeedPage', () => {
     await waitFor(() => expect(api.newsFeed.post).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(post()).toBeEnabled());
     expect(vi.mocked(api.newsFeed.post).mock.calls[1][0]).toEqual(first);
-    fireEvent.change(screen.getByLabelText('Project (optional)'), { target: { value: 'Another project' } });
+    fireEvent.change(screen.getByLabelText('Project (optional)'), {
+      target: { value: 'Another project' },
+    });
     fireEvent.click(post());
     await waitFor(() => expect(api.newsFeed.post).toHaveBeenCalledTimes(3));
-    expect(vi.mocked(api.newsFeed.post).mock.calls[2][0].request_id).not.toBe(first.request_id);
+    expect(vi.mocked(api.newsFeed.post).mock.calls[2][0].request_id).not.toBe(
+      first.request_id,
+    );
   });
 
   it('separates successful publication from a failed subsequent refresh', async () => {
     await renderFeed();
-    vi.mocked(api.newsFeed.read).mockRejectedValueOnce(new Error('Refresh unavailable'));
+    vi.mocked(api.newsFeed.read).mockRejectedValueOnce(
+      new Error('Refresh unavailable'),
+    );
     fireEvent.change(input(), { target: { value: 'Confirmed update' } });
     fireEvent.click(post());
     await screen.findByText('Update published.');
     await screen.findByRole('alert');
     expect(screen.getByRole('alert')).toHaveTextContent('Could not refresh');
-    expect(screen.getByRole('alert')).not.toHaveTextContent('draft is unchanged');
+    expect(screen.getByRole('alert')).not.toHaveTextContent(
+      'draft is unchanged',
+    );
     expect(input()).toHaveValue('');
     expect(api.newsFeed.post).toHaveBeenCalledTimes(1);
   });
@@ -237,8 +329,13 @@ describe('NewsFeedPage', () => {
     fireEvent.click(post());
     expect(input()).toBeDisabled();
     expect(screen.getByLabelText('Update type')).toBeDisabled();
-    updates.push(update(61, { body: 'An intervening agent update' }), update(62, { body: 'My update', author: 'user' }));
-    await act(async () => { pending.resolve(updates[61]); });
+    updates.push(
+      update(61, { body: 'An intervening agent update' }),
+      update(62, { body: 'My update', author: 'user' }),
+    );
+    await act(async () => {
+      pending.resolve(updates[61]);
+    });
     await screen.findByText('My update');
     expect(screen.getByText('An intervening agent update')).toBeInTheDocument();
     expect(screen.getByText('Latest updates')).toBeInTheDocument();
@@ -264,7 +361,10 @@ describe('NewsFeedPage', () => {
 
   it('rejects malformed cursor pages without replacing the current view', async () => {
     await renderFeed();
-    vi.mocked(api.newsFeed.read).mockResolvedValueOnce({ ...page(updates), next_after_id: 999 });
+    vi.mocked(api.newsFeed.read).mockResolvedValueOnce({
+      ...page(updates),
+      next_after_id: 999,
+    });
     await tick();
     expect(screen.getByRole('alert')).toHaveTextContent('invalid page');
     expect(cards()[0]).toHaveTextContent('Update 60');

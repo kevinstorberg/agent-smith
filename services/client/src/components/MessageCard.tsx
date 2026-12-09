@@ -10,7 +10,15 @@ interface MessageCardProps {
   children?: ReactNode;
 }
 
-export function MessageCard({ author, createdAt, body, fullDate = false, className = '', metadata, children }: MessageCardProps) {
+export function MessageCard({
+  author,
+  createdAt,
+  body,
+  fullDate = false,
+  className = '',
+  metadata,
+  children,
+}: MessageCardProps) {
   const timestamp = new Date(createdAt);
   return (
     <article className={`chat-message chat-message-${author} ${className}`}>
@@ -18,8 +26,14 @@ export function MessageCard({ author, createdAt, body, fullDate = false, classNa
         <strong>{author}</strong>
         <time dateTime={createdAt}>
           {fullDate
-            ? timestamp.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
-            : timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            ? timestamp.toLocaleString([], {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              })
+            : timestamp.toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
         </time>
       </div>
       {metadata}

@@ -67,10 +67,7 @@ async function request<T>(
     return await res.json();
   } catch (error) {
     if (timeoutMs !== undefined && isAborted(error)) {
-      throw new Error(
-        timeoutMessage,
-        { cause: error },
-      );
+      throw new Error(timeoutMessage, { cause: error });
     }
     throw error;
   }
@@ -93,7 +90,13 @@ async function get<T>(
       }
     });
   }
-  return request<T>(url.toString(), undefined, timeoutMs, false, timeoutMessage);
+  return request<T>(
+    url.toString(),
+    undefined,
+    timeoutMs,
+    false,
+    timeoutMessage,
+  );
 }
 
 async function post<T>(
@@ -1281,7 +1284,8 @@ export interface ChatConfig {
   participants: string[];
 }
 
-export type NewsFeedKind = 'progress' | 'discovery' | 'claim' | 'handoff' | 'completed';
+export type NewsFeedKind =
+  'progress' | 'discovery' | 'claim' | 'handoff' | 'completed';
 
 export interface NewsFeedInput {
   body: string;
@@ -2115,12 +2119,23 @@ export const api = {
     get: (id: number) => get<AuditEvent>(`/audit/events/${id}`),
   },
   newsFeed: {
-    read: (beforeId?: number) => get<NewsFeedPage>('/news-feed', {
-      limit: '20',
-      ...(beforeId === undefined ? {} : { before_id: String(beforeId) }),
-    }, 10_000, 'Loading updates timed out. Retry to reload the news feed.'),
-    post: (body: NewsFeedInput) => post<NewsFeedUpdate>('/news-feed', body, 10_000,
-      'Posting timed out. Retry this unchanged draft to confirm publication.'),
+    read: (beforeId?: number) =>
+      get<NewsFeedPage>(
+        '/news-feed',
+        {
+          limit: '20',
+          ...(beforeId === undefined ? {} : { before_id: String(beforeId) }),
+        },
+        10_000,
+        'Loading updates timed out. Retry to reload the news feed.',
+      ),
+    post: (body: NewsFeedInput) =>
+      post<NewsFeedUpdate>(
+        '/news-feed',
+        body,
+        10_000,
+        'Posting timed out. Retry this unchanged draft to confirm publication.',
+      ),
   },
   chat: {
     list: (params?: ResourceListParams & { status?: 'open' | 'closed' }) =>

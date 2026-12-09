@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { api, type NewsFeedPage } from '../api';
 import { usePolling } from './usePolling';
 import { usePageLifetime } from './usePageLifetime';
@@ -16,25 +22,41 @@ interface HistoryRequest {
 }
 
 function validatePage(page: NewsFeedPage, beforeId?: number): void {
-  if (!Array.isArray(page.items) || page.items.length > 20
-    || typeof page.has_more !== 'boolean'
-    || page.items.some((item, index) => !Number.isSafeInteger(item.id) || item.id < 1
-      || item.id >= Number.MAX_SAFE_INTEGER
-      || (beforeId !== undefined && item.id >= beforeId)
-      || (index > 0 && page.items[index - 1].id <= item.id))
-    || page.next_after_id !== (page.items[0]?.id ?? 0)
-    || page.next_before_id !== (page.items.at(-1)?.id ?? null)
-    || (page.has_more && !page.items.length)) {
-    throw new Error('The news feed returned an invalid page. Retry to load updates.');
+  if (
+    !Array.isArray(page.items) ||
+    page.items.length > 20 ||
+    typeof page.has_more !== 'boolean' ||
+    page.items.some(
+      (item, index) =>
+        !Number.isSafeInteger(item.id) ||
+        item.id < 1 ||
+        item.id >= Number.MAX_SAFE_INTEGER ||
+        (beforeId !== undefined && item.id >= beforeId) ||
+        (index > 0 && page.items[index - 1].id <= item.id),
+    ) ||
+    page.next_after_id !== (page.items[0]?.id ?? 0) ||
+    page.next_before_id !== (page.items.at(-1)?.id ?? null) ||
+    (page.has_more && !page.items.length)
+  ) {
+    throw new Error(
+      'The news feed returned an invalid page. Retry to load updates.',
+    );
   }
 }
 
 export function useNewsFeed(followLatest: boolean) {
   const isMounted = usePageLifetime();
-  const [view, setView] = useState<FeedView>({ page: null, bounds: [], index: 0, mode: 'latest' });
+  const [view, setView] = useState<FeedView>({
+    page: null,
+    bounds: [],
+    index: 0,
+    mode: 'latest',
+  });
   const currentView = useRef(view);
   const follow = useRef(followLatest);
-  useLayoutEffect(() => { follow.current = followLatest; }, [followLatest]);
+  useLayoutEffect(() => {
+    follow.current = followLatest;
+  }, [followLatest]);
   const latest = useRef<NewsFeedPage | null>(null);
   const [latestId, setLatestId] = useState(0);
   const newestSeen = useRef(0);
@@ -56,45 +78,67 @@ export function useNewsFeed(followLatest: boolean) {
     setView(next);
   }, []);
 
-  const showSnapshot = useCallback((page: NewsFeedPage) => {
-    commitView({ page, bounds: [page.next_after_id + 1], index: 0, mode: 'latest' });
-  }, [commitView]);
+  const showSnapshot = useCallback(
+    (page: NewsFeedPage) => {
+      commitView({
+        page,
+        bounds: [page.next_after_id + 1],
+        index: 0,
+        mode: 'latest',
+      });
+    },
+    [commitView],
+  );
 
-  const refresh = useCallback(async ({ show = false, force = false } = {}) => {
-    if (!force && (latestInFlight.current !== null || historyInFlight.current)) return false;
-    const request = ++latestRequest.current;
-    latestInFlight.current = request;
-    setRefreshing(true);
-    try {
-      const page = await api.newsFeed.read();
-      if (!isMounted() || request !== latestRequest.current) return false;
-      validatePage(page);
-      // A delayed snapshot must never replace updates observed by a newer read.
-      if (page.next_after_id < newestSeen.current) return false;
-      newestSeen.current = page.next_after_id;
-      latest.current = page;
-      setLatestId(page.next_after_id);
-      setLastUpdated(new Date());
-      setFailures(0);
-      setRefreshError(null);
-      if (show || !currentView.current.page
-        || (currentView.current.mode === 'latest' && follow.current && !historyInFlight.current)) {
-        showSnapshot(page);
+  const refresh = useCallback(
+    async ({ show = false, force = false } = {}) => {
+      if (
+        !force &&
+        (latestInFlight.current !== null || historyInFlight.current)
+      )
+        return false;
+      const request = ++latestRequest.current;
+      latestInFlight.current = request;
+      setRefreshing(true);
+      try {
+        const page = await api.newsFeed.read();
+        if (!isMounted() || request !== latestRequest.current) return false;
+        validatePage(page);
+        // A delayed snapshot must never replace updates observed by a newer read.
+        if (page.next_after_id < newestSeen.current) return false;
+        newestSeen.current = page.next_after_id;
+        latest.current = page;
+        setLatestId(page.next_after_id);
+        setLastUpdated(new Date());
+        setFailures(0);
+        setRefreshError(null);
+        if (
+          show ||
+          !currentView.current.page ||
+          (currentView.current.mode === 'latest' &&
+            follow.current &&
+            !historyInFlight.current)
+        ) {
+          showSnapshot(page);
+        }
+        return true;
+      } catch (error) {
+        if (isMounted() && request === latestRequest.current) {
+          setFailures((previous) => previous + 1);
+          setRefreshError(
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+        return false;
+      } finally {
+        if (latestInFlight.current === request) {
+          latestInFlight.current = null;
+          if (isMounted()) setRefreshing(false);
+        }
       }
-      return true;
-    } catch (error) {
-      if (isMounted() && request === latestRequest.current) {
-        setFailures(previous => previous + 1);
-        setRefreshError(error instanceof Error ? error.message : String(error));
-      }
-      return false;
-    } finally {
-      if (latestInFlight.current === request) {
-        latestInFlight.current = null;
-        if (isMounted()) setRefreshing(false);
-      }
-    }
-  }, [isMounted, showSnapshot]);
+    },
+    [isMounted, showSnapshot],
+  );
 
   useEffect(() => {
     void refresh({ show: true, force: true });
@@ -104,43 +148,61 @@ export function useNewsFeed(followLatest: boolean) {
     };
   }, [refresh]);
 
-  usePolling(async () => { await refresh(); }, { intervalMs, enabled: failures < 3 });
+  usePolling(
+    async () => {
+      await refresh();
+    },
+    { intervalMs, enabled: failures < 3 },
+  );
 
-  const loadHistory = useCallback(async (target: HistoryRequest) => {
-    const request = ++navigationRequest.current;
-    latestRequest.current += 1;
-    latestInFlight.current = null;
-    setRefreshing(false);
-    historyInFlight.current = true;
-    setNavigating(true);
-    setHistoryError(null);
-    failedHistory.current = target;
-    const beforeId = target.bounds[target.index];
-    try {
-      const page = await api.newsFeed.read(beforeId);
-      if (!isMounted() || request !== navigationRequest.current) return false;
-      validatePage(page, beforeId);
-      commitView({ ...target, page, mode: 'history' });
-      failedHistory.current = null;
-      return true;
-    } catch (error) {
-      if (isMounted() && request === navigationRequest.current) {
-        setHistoryError(error instanceof Error ? error.message : String(error));
+  const loadHistory = useCallback(
+    async (target: HistoryRequest) => {
+      const request = ++navigationRequest.current;
+      latestRequest.current += 1;
+      latestInFlight.current = null;
+      setRefreshing(false);
+      historyInFlight.current = true;
+      setNavigating(true);
+      setHistoryError(null);
+      failedHistory.current = target;
+      const beforeId = target.bounds[target.index];
+      try {
+        const page = await api.newsFeed.read(beforeId);
+        if (!isMounted() || request !== navigationRequest.current) return false;
+        validatePage(page, beforeId);
+        commitView({ ...target, page, mode: 'history' });
+        failedHistory.current = null;
+        return true;
+      } catch (error) {
+        if (isMounted() && request === navigationRequest.current) {
+          setHistoryError(
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+        return false;
+      } finally {
+        if (request === navigationRequest.current) {
+          historyInFlight.current = false;
+          if (isMounted()) setNavigating(false);
+        }
       }
-      return false;
-    } finally {
-      if (request === navigationRequest.current) {
-        historyInFlight.current = false;
-        if (isMounted()) setNavigating(false);
-      }
-    }
-  }, [commitView, isMounted]);
+    },
+    [commitView, isMounted],
+  );
 
   async function older() {
     const current = currentView.current;
-    if (historyInFlight.current || !current.page?.has_more || current.page.next_before_id === null) return false;
+    if (
+      historyInFlight.current ||
+      !current.page?.has_more ||
+      current.page.next_before_id === null
+    )
+      return false;
     return loadHistory({
-      bounds: [...current.bounds.slice(0, current.index + 1), current.page.next_before_id],
+      bounds: [
+        ...current.bounds.slice(0, current.index + 1),
+        current.page.next_before_id,
+      ],
       index: current.index + 1,
     });
   }
@@ -180,7 +242,7 @@ export function useNewsFeed(followLatest: boolean) {
     page: view.page,
     pageNumber: view.index + 1,
     browsingHistory: view.mode === 'history',
-    hasNew: latestId > ((view.bounds[0] ?? 1) - 1),
+    hasNew: latestId > (view.bounds[0] ?? 1) - 1,
     refreshing,
     navigating,
     refreshError,
@@ -191,7 +253,10 @@ export function useNewsFeed(followLatest: boolean) {
     newer,
     backToLatest,
     retry: () => refresh({ force: true }),
-    retryHistory: () => failedHistory.current ? loadHistory(failedHistory.current) : Promise.resolve(false),
+    retryHistory: () =>
+      failedHistory.current
+        ? loadHistory(failedHistory.current)
+        : Promise.resolve(false),
     refreshAfterPost,
   };
 }
