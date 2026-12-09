@@ -101,6 +101,7 @@ async def test_news_feed_actual_mounted_mcp_and_rest_round_trip():
         ("news_feed_read", {"after_id": True}),
         ("news_feed_read", {"before_id": 1, "after_id": 0}),
         ("news_feed_read", {"unknown": 1}),
+        ("news_feed_read", {"offset": 0}),
         ("news_feed_post", {"agent": "user", "body": "Invalid"}),
         ("news_feed_post", {"agent": "codex", "body": 123}),
         ("news_feed_post", {"agent": "codex", "body": "Valid", "author": "user"}),

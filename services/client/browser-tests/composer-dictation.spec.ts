@@ -105,6 +105,7 @@ test('News Feed dictation remains unsent until explicitly posted', async ({
   await fakeSpeech(page);
   fixtureAPI.get('/api/news-feed', {
     items: [],
+    total: 0,
     next_after_id: 0,
     next_before_id: null,
     has_more: false,
@@ -154,6 +155,7 @@ test('Unsupported speech leaves typing and the existing draft available', async 
   });
   fixtureAPI.get('/api/news-feed', {
     items: [],
+    total: 0,
     next_after_id: 0,
     next_before_id: null,
     has_more: false,
@@ -177,6 +179,7 @@ test('Available native speech constructor initializes without activating a micro
 }) => {
   fixtureAPI.get('/api/news-feed', {
     items: [],
+    total: 0,
     next_after_id: 0,
     next_before_id: null,
     has_more: false,

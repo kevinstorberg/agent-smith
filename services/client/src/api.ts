@@ -1,5 +1,6 @@
 import type { EvidenceSort } from './utils/evidenceSorting';
 import type { CostResponse } from './types/costs';
+import { NEWS_FEED_PAGE_SIZE } from './constants';
 import type {
   ACTION_ITEM_SORT_OPTIONS,
   ACTION_ITEM_PROPOSAL_STATUSES,
@@ -1303,6 +1304,7 @@ export interface NewsFeedUpdate extends NewsFeedInput {
 
 export interface NewsFeedPage {
   items: NewsFeedUpdate[];
+  total: number;
   next_after_id: number;
   next_before_id: number | null;
   has_more: boolean;
@@ -2119,11 +2121,12 @@ export const api = {
     get: (id: number) => get<AuditEvent>(`/audit/events/${id}`),
   },
   newsFeed: {
-    read: (beforeId?: number) =>
+    read: (beforeId?: number, offset = 0) =>
       get<NewsFeedPage>(
         '/news-feed',
         {
-          limit: '20',
+          limit: String(NEWS_FEED_PAGE_SIZE),
+          offset: String(offset),
           ...(beforeId === undefined ? {} : { before_id: String(beforeId) }),
         },
         10_000,

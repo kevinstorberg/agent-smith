@@ -82,6 +82,7 @@ beforeEach(() => {
   }));
   vi.mocked(api.newsFeed.read).mockResolvedValue({
     items: [],
+    total: 0,
     next_after_id: 0,
     next_before_id: null,
     has_more: false,
@@ -197,6 +198,7 @@ describe('composer dictation', () => {
     act(() => engine().onstart?.());
     vi.mocked(api.newsFeed.read).mockResolvedValue({
       items: [update],
+      total: 1,
       next_after_id: 1,
       next_before_id: 1,
       has_more: false,
@@ -216,9 +218,15 @@ describe('composer dictation', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     renderWithProviders(<NewsFeedPage />);
     await screen.findByText(/No updates yet/);
-    screen.getByRole('region', { name: 'News feed updates' }).scrollTop = 180;
+    const feed = screen.getByRole('region', { name: 'News feed updates' });
+    Object.defineProperties(feed, {
+      scrollHeight: { value: 1000 },
+      clientHeight: { value: 200 },
+    });
+    feed.scrollTop = 180;
     vi.mocked(api.newsFeed.read).mockResolvedValue({
       items: [update],
+      total: 1,
       next_after_id: 1,
       next_before_id: 1,
       has_more: false,

@@ -42,6 +42,18 @@ class ReadFeed(Contract):
         return self
 
 
+class ReadFeedPage(ReadFeed):
+    offset: Annotated[int, Field(ge=0)] | None = None
+
+    @model_validator(mode="after")
+    def pinned_page(self) -> Self:
+        if self.offset is not None and self.after_id is not None:
+            raise ValueError("offset and after_id cannot be combined")
+        if self.offset and self.before_id is None:
+            raise ValueError("before_id is required for a numbered history page")
+        return self
+
+
 class PostUpdate(Contract):
     body: Body
     kind: Kind = "progress"

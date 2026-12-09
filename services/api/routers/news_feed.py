@@ -33,8 +33,9 @@ def read(
     before_id: int | None = Query(None, gt=0),
     after_id: int | None = Query(None, ge=0),
     limit: int = Query(20, ge=1, le=100),
+    offset: int | None = Query(None, ge=0),
 ) -> dict[str, Any]:
-    unknown = set(request.query_params) - {"before_id", "after_id", "limit"}
+    unknown = set(request.query_params) - {"before_id", "after_id", "limit", "offset"}
     if unknown:
         raise HTTPException(
             422, f"Unknown news feed parameters: {', '.join(sorted(unknown))}"
@@ -43,7 +44,13 @@ def read(
         if not value.isascii() or not value.isdecimal():
             raise HTTPException(422, f"{name} must be an integer")
     return _call(
-        read_feed, {"before_id": before_id, "after_id": after_id, "limit": limit}
+        read_feed,
+        {
+            "before_id": before_id,
+            "after_id": after_id,
+            "limit": limit,
+            "offset": offset,
+        },
     )
 
 
