@@ -69,6 +69,7 @@ describe('Sidebar', () => {
       'Proposals',
       'Results',
       'Chat',
+      'News Feed',
       'Meetings',
       'Memory',
       'Plans',
@@ -90,7 +91,7 @@ describe('Sidebar', () => {
     );
   });
 
-  it('orders named groups by workspace, harness and operations, retaining all 19 alphabetized links', () => {
+  it('orders named groups by workspace, harness and operations, retaining all 20 alphabetized links', () => {
     renderSidebar();
     expect(
       screen
@@ -108,6 +109,7 @@ describe('Sidebar', () => {
         'Chat',
         'Costs',
         'Meetings',
+        'News Feed',
         'Plans',
         'Profiles',
         'Projects',
@@ -116,7 +118,7 @@ describe('Sidebar', () => {
       ['Agents', 'Hooks', 'Memory', 'Rules', 'Skills', 'Tools'],
       ['Audit', 'Evals', 'Jobs', 'Proposals', 'Results'],
     ]);
-    expect(screen.getAllByRole('link')).toHaveLength(19);
+    expect(screen.getAllByRole('link')).toHaveLength(20);
   });
 
   it('supports mouse, Enter and Space disclosure while removing collapsed links from keyboard navigation', async () => {

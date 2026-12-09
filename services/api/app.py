@@ -42,6 +42,7 @@ from services.api.routers import (
     meetings,
     meeting_analysis,
     memory,
+    news_feed,
     plans,
     profile_topics,
     projects,
@@ -55,6 +56,7 @@ from services.evals.server import mcp as evals_mcp
 from services.graphs.server import mcp as graphs_mcp
 from services.jobs.server import mcp as jobs_mcp
 from services.chat.server import mcp as chat_mcp
+from services.news_feed.server import mcp as news_feed_mcp
 from services.meetings.server import mcp as meetings_mcp
 from services.action_items.server import mcp as action_items_mcp
 from services.profiles.server import mcp as profiles_mcp
@@ -68,6 +70,7 @@ MCP_SERVERS = [
     graphs_mcp,
     jobs_mcp,
     chat_mcp,
+    news_feed_mcp,
     meetings_mcp,
     action_items_mcp,
     profiles_mcp,
@@ -143,6 +146,7 @@ app.include_router(
     eval_configs.router, prefix="/api/eval-configs", tags=["eval-configs"]
 )
 app.include_router(chat.router, prefix="/api/chat", tags=["chat"])
+app.include_router(news_feed.router, prefix="/api/news-feed", tags=["news-feed"])
 app.include_router(costs.router, prefix="/api/costs", tags=["costs"])
 
 _mcp_authenticated_mounts = {}

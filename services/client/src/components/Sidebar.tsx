@@ -12,6 +12,7 @@ const NAV_SECTIONS = [
       { path: '/action-items', label: 'Action items' },
       { path: '/action-items/proposals', label: 'Proposed action items' },
       { path: '/chat', label: 'Chat' },
+      { path: '/news-feed', label: 'News Feed' },
       { path: '/costs', label: 'Costs' },
       { path: '/meetings', label: 'Meetings' },
       { path: '/plans', label: 'Plans' },

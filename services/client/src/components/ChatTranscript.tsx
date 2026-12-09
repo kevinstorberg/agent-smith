@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ChatMessage } from '../api';
+import { MessageCard } from './MessageCard';
 
 interface ChatTranscriptProps {
   messages: ChatMessage[];
@@ -49,15 +50,7 @@ export function ChatTranscript({ messages, hasMore, sentMessageId }: ChatTranscr
         }}
       >
         {messages.map(message => (
-          <article key={message.id} className={`chat-message chat-message-${message.author}`}>
-            <div className="chat-message-meta">
-              <strong>{message.author}</strong>
-              <time dateTime={message.created_at}>
-                {new Date(message.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-              </time>
-            </div>
-            <div className="chat-message-body">{message.body}</div>
-          </article>
+          <MessageCard key={message.id} author={message.author} createdAt={message.created_at} body={message.body} />
         ))}
         {messages.length === 0 && (
           <div className="chat-empty">No messages yet. Invite an agent or send the first message.</div>

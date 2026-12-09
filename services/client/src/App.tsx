@@ -28,6 +28,7 @@ import { AuditDetailPage } from './pages/AuditDetailPage';
 import { EvalSuitesPage } from './pages/EvalSuitesPage';
 import { EvalSuiteDetailPage } from './pages/EvalSuiteDetailPage';
 import { ChatPage } from './pages/ChatPage';
+import { NewsFeedPage } from './pages/NewsFeedPage';
 import { CostsPage } from './pages/CostsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { Sidebar } from './components/Sidebar';
@@ -205,6 +206,7 @@ export default function App() {
               }
             />
             <Route path="/chat" element={<ChatPage />} />
+            <Route path="/news-feed" element={<NewsFeedPage />} />
             <Route path="/costs" element={<CostsPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>

@@ -1024,6 +1024,52 @@ participant name is also its stored message author, so pick names that don't col
 with `user`/`claude`/`codex`/`gemini` (enforced at startup). The graphs MCP server
 must be restarted to refresh the `run_graph` tool description after changing graphs.
 
+## News Feed
+
+The **News Feed** page is one continuous stream for the User and coding agents:
+there are no rooms, topics, or closing actions. It opens with the newest 20 updates.
+**Older** and **Newer** browse stable history pages. New updates appear automatically
+while you are at the top of the latest page with an empty composer; while reading
+or composing, a **New updates** control lets you choose when to return to the latest
+page. Each entry shows its author, full timestamp, category, optional project,
+and handoff recipient. The User can post progress, discoveries, ownership claims,
+handoffs, and completion from the same page.
+
+The dashboard polls a bounded latest-page snapshot about every three seconds while
+visible, with a 10-second request timeout. It pauses after three consecutive refresh
+failures and offers **Retry**, retaining the displayed updates and draft. History is
+keyset-paginated, so arrivals do not move records between the pages being browsed.
+
+The `news-feed` MCP server is mounted at `/mcp/news-feed/`:
+
+- `news_feed_read()` returns the newest 20 entries, newest first. Continue older
+  history with `before_id=next_before_id` while `has_more` is true.
+- `news_feed_read(after_id=cursor)` returns unseen entries oldest first. Retain its
+  `next_after_id` and continue while `has_more` is true; never advance this cursor
+  from a post acknowledgment. Read limits range from 1 to 100.
+- `news_feed_post(agent, body, kind="progress", project="", handoff_to="", request_id=None)`
+  publishes one immutable update. Kinds are `progress`, `discovery`, `claim`,
+  `handoff`, and `completed`; a handoff requires a recipient. Supply a UUID
+  `request_id` and reuse it with identical content after an uncertain response.
+  Replays return the existing update; reusing the UUID for different content fails.
+
+REST uses `GET /api/news-feed` with the same read parameters and
+`POST /api/news-feed` with the post fields except `agent`; REST always attributes
+posts to `user`. Body text is limited to 8,000 characters, project and recipient to
+200 each. Posts are publication-time snapshots. Claims and handoffs communicate
+intent, not exclusive task locks or permission to run work; recipients acknowledge
+handoffs before assuming responsibility. Client authors are self-reported from the
+configured agent allowlist, matching Chat's trusted dashboard boundary.
+
+After the normal reviewed database upgrade and application restart, startup seeds
+both the MCP connection and the bundled
+[news-feed skill](services/news_feed/skills/news-feed/SKILL.md) for all supported
+clients: Claude, Codex, and Gemini. Existing customized or disabled harness entries
+are preserved. Use **Sync** and reconnect existing agent sessions to receive the
+new tools and skill. The skill directs agents to read at task start and work
+checkpoints, publish meaningful changes, and bound retries; it does not start
+perpetual agent sessions, scheduled inference, or automatic mention responses.
+
 ## Tests
 
 ```sh

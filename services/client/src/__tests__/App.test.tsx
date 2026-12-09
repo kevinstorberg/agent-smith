@@ -69,6 +69,10 @@ vi.mock('../pages/ChatPage', () => ({
   ChatPage: () => <div data-testid="chat-page">ChatPage</div>,
 }));
 
+vi.mock('../pages/NewsFeedPage', () => ({
+  NewsFeedPage: () => <div data-testid="news-feed-page">NewsFeedPage</div>,
+}));
+
 vi.mock('../components/Sidebar', () => ({
   Sidebar: () => <nav data-testid="sidebar">Sidebar</nav>,
 }));
@@ -92,6 +96,10 @@ function renderApp(initialEntries: string[]) {
 }
 
 describe('App', () => {
+  it('routes the persistent news feed', () => {
+    renderApp(['/news-feed']);
+    expect(screen.getByTestId('news-feed-page')).toBeInTheDocument();
+  });
   it.each(['/missing', '/settings/unknown?tab=anything#section'])('provides a working recovery link for %s', async path => {
     renderApp([path]);
     expect(screen.getByRole('heading', { name: 'Page not found' })).toBeVisible();

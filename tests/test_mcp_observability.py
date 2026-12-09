@@ -34,7 +34,7 @@ def client_context(name):
 def test_every_registered_mcp_server_has_trigger_observation():
     from services.api.app import MCP_SERVERS
 
-    assert len(MCP_SERVERS) == 10
+    assert len(MCP_SERVERS) == 11
     assert all(isinstance(server, ObservedMCP) for server in MCP_SERVERS)
 
 

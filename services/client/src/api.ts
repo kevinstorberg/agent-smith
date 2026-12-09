@@ -51,6 +51,7 @@ async function request<T>(
   options?: RequestInit,
   timeoutMs?: number,
   allowEmpty = false,
+  timeoutMessage = 'The request timed out. Refresh to check whether your change was saved before trying again.',
 ): Promise<T> {
   try {
     const res = await (timeoutMs === undefined
@@ -67,7 +68,7 @@ async function request<T>(
   } catch (error) {
     if (timeoutMs !== undefined && isAborted(error)) {
       throw new Error(
-        'The request timed out. Refresh to check whether your change was saved before trying again.',
+        timeoutMessage,
         { cause: error },
       );
     }
@@ -79,6 +80,7 @@ async function get<T>(
   path: string,
   params?: Record<string, string | string[]>,
   timeoutMs?: number,
+  timeoutMessage?: string,
 ): Promise<T> {
   const url = new URL(path, window.location.origin);
   url.pathname = BASE + path;
@@ -91,13 +93,14 @@ async function get<T>(
       }
     });
   }
-  return request<T>(url.toString(), undefined, timeoutMs);
+  return request<T>(url.toString(), undefined, timeoutMs, false, timeoutMessage);
 }
 
 async function post<T>(
   path: string,
   body: unknown,
   timeoutMs?: number,
+  timeoutMessage?: string,
 ): Promise<T> {
   return request<T>(
     BASE + path,
@@ -107,6 +110,8 @@ async function post<T>(
       body: JSON.stringify(body),
     },
     timeoutMs,
+    false,
+    timeoutMessage,
   );
 }
 
@@ -1276,6 +1281,29 @@ export interface ChatConfig {
   participants: string[];
 }
 
+export type NewsFeedKind = 'progress' | 'discovery' | 'claim' | 'handoff' | 'completed';
+
+export interface NewsFeedInput {
+  body: string;
+  kind: NewsFeedKind;
+  project: string;
+  handoff_to: string;
+  request_id: string;
+}
+
+export interface NewsFeedUpdate extends NewsFeedInput {
+  id: number;
+  author: string;
+  created_at: string;
+}
+
+export interface NewsFeedPage {
+  items: NewsFeedUpdate[];
+  next_after_id: number;
+  next_before_id: number | null;
+  has_more: boolean;
+}
+
 export interface ChatRoomDetail {
   room: ChatRoom;
   messages: ChatMessage[];
@@ -2085,6 +2113,14 @@ export const api = {
     },
     counts: () => get<AuditCounts>('/audit/counts'),
     get: (id: number) => get<AuditEvent>(`/audit/events/${id}`),
+  },
+  newsFeed: {
+    read: (beforeId?: number) => get<NewsFeedPage>('/news-feed', {
+      limit: '20',
+      ...(beforeId === undefined ? {} : { before_id: String(beforeId) }),
+    }, 10_000, 'Loading updates timed out. Retry to reload the news feed.'),
+    post: (body: NewsFeedInput) => post<NewsFeedUpdate>('/news-feed', body, 10_000,
+      'Posting timed out. Retry this unchanged draft to confirm publication.'),
   },
   chat: {
     list: (params?: ResourceListParams & { status?: 'open' | 'closed' }) =>

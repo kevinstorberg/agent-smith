@@ -34,6 +34,7 @@ _RESOURCES = {
     "tools": "HARNESS",
     "agents": "HARNESS",
     "chat": "CHAT",
+    "news_feed": "NEWS FEED",
     "evals": "EVAL",
     "eval_configs": "EVAL",
     "proposals": "PROPOSAL",
@@ -60,6 +61,7 @@ _LOCAL_ACTIONS = {
         "JOB",
         "HARNESS",
         "CHAT",
+        "NEWS FEED",
         "EVAL",
         "PROPOSAL",
         "AUDIT",
@@ -104,6 +106,10 @@ _TOOL_ACTIONS = {
     "plans": {action: ("plans", action) for action in ("save", "get", "search")},
     "graphs": {"run_graph": ("graphs", "run")},
     "chat": {"chat_read": ("chat", "read"), "chat_post": ("chat", "create")},
+    "news-feed": {
+        "news_feed_read": ("news-feed", "read"),
+        "news_feed_post": ("news-feed", "create"),
+    },
     "harness": {
         f"harness_{name}": ("harness", action)
         for name, action in {
