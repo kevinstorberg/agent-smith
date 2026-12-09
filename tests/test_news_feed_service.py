@@ -81,6 +81,42 @@ def test_news_feed_replay_compares_normalized_content_and_author():
         service.post_user_update(original)
 
 
+def test_news_feed_project_filter_precedes_count_pagination_and_history():
+    target = []
+    for index in range(45):
+        target.append(
+            service.post_user_update(
+                {
+                    "body": f"Target {index}",
+                    "project": "Agent-Smith" if index % 2 else "agent-smith",
+                }
+            )
+        )
+        service.post_user_update({"body": f"Other {index}", "project": "agent-review"})
+    latest = service.read_feed({"offset": 0, "project": "  AGENT-SMITH  "})
+    assert latest["total"] == 45
+    assert latest["items"] == list(reversed(target[-20:]))
+    bound = latest["next_after_id"] + 1
+    service.post_user_update({"body": "New target", "project": "agent-smith"})
+    for offset, expected in ((0, target[25:]), (20, target[5:25]), (40, target[:5])):
+        page = service.read_feed(
+            {"before_id": bound, "offset": offset, "project": "agent-smith"}
+        )
+        assert page["total"] == 45
+        assert page["items"] == list(reversed(expected))
+    assert service.read_feed({"offset": 0, "project": "agent-smith"})["total"] == 46
+    assert service.read_feed({"offset": 0, "project": "missing"})["total"] == 0
+    assert service.read_feed({"offset": 0, "project": "   "})["total"] == 91
+
+
+def test_news_feed_project_filter_treats_wildcards_as_literal_names():
+    target = service.post_user_update(
+        {"body": "Literal project", "project": "release%_one"}
+    )
+    service.post_user_update({"body": "Different project", "project": "releaseXXone"})
+    assert service.read_feed({"project": "release%_one"})["items"] == [target]
+
+
 def test_news_feed_numbered_pages_count_rows_and_pin_history():
     assert service.read_feed({"offset": 0})["total"] == 0
     updates = [
@@ -148,6 +184,10 @@ def test_news_feed_rejects_bad_updates(changes):
         {"offset": "0"},
         {"offset": 1},
         {"offset": 0, "after_id": 0},
+        {"project": True},
+        {"project": 1},
+        {"project": "p" * 201},
+        {"project": "nul\0"},
     ],
 )
 def test_news_feed_rejects_bad_reads(query):

@@ -67,6 +67,8 @@ def test_news_feed_rest_rejects_invalid_posts(client, payload):
         "offset=-1",
         "offset=true",
         "offset=0&after_id=0",
+        "project=nul%00",
+        "project=" + "p" * 201,
     ],
 )
 def test_news_feed_rest_rejects_invalid_queries(client, query):
@@ -101,3 +103,32 @@ def test_news_feed_rest_numbered_page_metadata(client):
     assert older["total"] == 25
     assert older["items"] == list(reversed(updates[:5]))
     assert older["has_more"] is False
+
+
+def test_news_feed_project_filter_reaches_rest_page_and_total(client):
+    target = [
+        service.post_user_update({"body": f"Target {index}", "project": "agent-smith"})
+        for index in range(25)
+    ]
+    for index in range(25):
+        service.post_user_update({"body": f"Other {index}", "project": "other"})
+    response = client.get(
+        "/api/news-feed", params={"project": " AGENT-SMITH ", "offset": 0}
+    )
+    assert response.status_code == 200
+    page = response.json()
+    assert page["total"] == 25
+    assert page["items"] == list(reversed(target[-20:]))
+    older = client.get(
+        "/api/news-feed",
+        params={
+            "project": "agent-smith",
+            "offset": 20,
+            "before_id": target[-1]["id"] + 1,
+        },
+    )
+    assert older.status_code == 200
+    assert older.json()["total"] == 25
+    assert older.json()["items"] == list(reversed(target[:5]))
+    assert client.get("/api/news-feed?project=missing&offset=0").json()["items"] == []
+    assert client.get("/api/news-feed?project=%20%20&offset=0").json()["total"] == 50

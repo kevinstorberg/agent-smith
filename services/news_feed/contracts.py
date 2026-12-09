@@ -4,6 +4,7 @@ from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -17,12 +18,23 @@ from scripts.shared.agents import AGENT_TARGETS
 MAX_BODY_LENGTH = 8_000
 MAX_LABEL_LENGTH = 200
 Kind = Literal["progress", "discovery", "claim", "handoff", "completed"]
+
+
+def _reject_nul(value: str) -> str:
+    if "\0" in value:
+        raise ValueError("News feed text cannot contain NUL characters")
+    return value
+
+
 Body = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_BODY_LENGTH),
+    AfterValidator(_reject_nul),
 ]
 Label = Annotated[
-    str, StringConstraints(strip_whitespace=True, max_length=MAX_LABEL_LENGTH)
+    str,
+    StringConstraints(strip_whitespace=True, max_length=MAX_LABEL_LENGTH),
+    AfterValidator(_reject_nul),
 ]
 
 
@@ -44,6 +56,12 @@ class ReadFeed(Contract):
 
 class ReadFeedPage(ReadFeed):
     offset: Annotated[int, Field(ge=0)] | None = None
+    project: Label | None = None
+
+    @field_validator("project")
+    @classmethod
+    def empty_project_means_all(cls, value: str | None) -> str | None:
+        return value or None
 
     @model_validator(mode="after")
     def pinned_page(self) -> Self:
@@ -60,13 +78,6 @@ class PostUpdate(Contract):
     project: Label = ""
     handoff_to: Label = ""
     request_id: str | None = None
-
-    @field_validator("body", "project", "handoff_to")
-    @classmethod
-    def reject_nul(cls, value: str) -> str:
-        if "\0" in value:
-            raise ValueError("News feed text cannot contain NUL characters")
-        return value
 
     @field_validator("request_id")
     @classmethod
