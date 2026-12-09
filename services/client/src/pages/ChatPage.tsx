@@ -13,6 +13,10 @@ import {
 } from '../api';
 import { ChatTranscript } from '../components/ChatTranscript';
 import { DictationButton } from '../components/DictationButton';
+import { DictationSubmit } from '../components/DictationSubmit';
+import { useDictationComposer } from '../hooks/useDictationComposer';
+import { usePageLifetime } from '../hooks/usePageLifetime';
+import { withSubmissionLock } from '../utils/submissionLock';
 import { CopyButton } from '../components/CopyButton';
 import { useNotification } from '../context/useNotification';
 import { usePolling } from '../hooks/usePolling';
@@ -78,7 +82,16 @@ export function ChatPage() {
   const [topic, setTopic] = useState('');
   const [context, setContext] = useState('');
   const [draft, setDraft] = useState('');
-  const [dictating, setDictating] = useState(false);
+  const {
+    inputRef,
+    dictationRef,
+    active: dictating,
+    onActiveChange,
+    onKeyDown,
+    snapshotAndStop,
+  } = useDictationComposer(draft);
+  const sending = useRef(false);
+  const isMounted = usePageLifetime();
   const [saving, setSaving] = useState(false);
   const [aiParticipants, setAiParticipants] = useState<string[]>([]);
   const [editing, setEditing] = useState(false);
@@ -194,28 +207,40 @@ export function ChatPage() {
 
   async function sendMessage(event: FormEvent) {
     event.preventDefault();
-    if (!detail || detail.room.state === 'closed' || !draft.trim() || dictating)
+    if (!detail || detail.room.state === 'closed' || !draft.trim() || saving)
       return;
     const session = roomSession.current;
+    if (
+      !session ||
+      session.roomId !== detail.room.id ||
+      selectedRoomId !== detail.room.id
+    )
+      return;
     const roomId = detail.room.id;
-    setSaving(true);
-    try {
-      const message = await api.chat.postMessage(roomId, draft);
-      if (roomSession.current !== session) return;
-      setDetail((current) =>
-        current?.room.id === roomId
-          ? mergeMessages(current, [message])
-          : current,
-      );
-      setLastSent({ roomId, messageId: message.id });
-      setDraft('');
-      await latestRoomsRefresh.current({ showLoading: false });
-    } catch (error) {
-      if (roomSession.current === session)
-        notify(error instanceof Error ? error.message : String(error), 'error');
-    } finally {
-      setSaving(false);
-    }
+    await withSubmissionLock(sending, async () => {
+      try {
+        const body = snapshotAndStop();
+        setSaving(true);
+        const message = await api.chat.postMessage(roomId, body);
+        if (roomSession.current !== session) return;
+        setDetail((current) =>
+          current?.room.id === roomId
+            ? mergeMessages(current, [message])
+            : current,
+        );
+        setLastSent({ roomId, messageId: message.id });
+        setDraft((current) => (current === body ? '' : current));
+        await latestRoomsRefresh.current({ showLoading: false });
+      } catch (error) {
+        if (roomSession.current === session)
+          notify(
+            error instanceof Error ? error.message : String(error),
+            'error',
+          );
+      } finally {
+        if (isMounted()) setSaving(false);
+      }
+    });
   }
 
   function startRoomEdit() {
@@ -577,14 +602,19 @@ export function ChatPage() {
                   bring an AI into the room.
                 </div>
               )}
-              <form className="chat-composer" onSubmit={sendMessage}>
+              <form
+                className="chat-composer dictation-composer-row"
+                onSubmit={sendMessage}
+              >
                 <div className="dictation-field">
                   <textarea
+                    ref={inputRef}
                     className="input"
                     aria-label="Message"
                     maxLength={COMPOSER_MAX_LENGTH}
                     value={draft}
                     onChange={(event) => setDraft(event.target.value)}
+                    onKeyDown={onKeyDown}
                     placeholder={
                       detail.room.state === 'closed'
                         ? 'This room is closed'
@@ -593,24 +623,20 @@ export function ChatPage() {
                     disabled={saving || detail.room.state === 'closed'}
                   />
                   <DictationButton
+                    ref={dictationRef}
                     key={detail.room.id}
                     value={draft}
                     onChange={setDraft}
-                    onActiveChange={setDictating}
+                    onActiveChange={onActiveChange}
                     disabled={saving || detail.room.state === 'closed'}
                   />
                 </div>
-                <button
-                  className="btn btn-primary"
+                <DictationSubmit
+                  active={dictating}
                   disabled={
-                    saving ||
-                    dictating ||
-                    detail.room.state === 'closed' ||
-                    !draft.trim()
+                    saving || detail.room.state === 'closed' || !draft.trim()
                   }
-                >
-                  Send
-                </button>
+                />
               </form>
             </>
           )}

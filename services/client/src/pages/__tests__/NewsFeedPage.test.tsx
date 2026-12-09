@@ -14,6 +14,10 @@ import {
 } from '../../api';
 import { renderWithProviders } from '../../test-utils';
 import { NewsFeedPage } from '../NewsFeedPage';
+import {
+  FakeSpeechRecognition,
+  installSpeechRecognition,
+} from '../../test-utils/FakeSpeechRecognition';
 
 vi.mock('../../api', () => ({
   api: { newsFeed: { read: vi.fn(), post: vi.fn() } },
@@ -89,6 +93,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -117,6 +122,97 @@ async function filterBy(project: string) {
 }
 
 describe('NewsFeedPage', () => {
+  it('validates a handoff before stopping dictation or submitting its visible text', async () => {
+    installSpeechRecognition();
+    await renderFeed();
+    fireEvent.click(screen.getByText('Post details'));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Update type' }), {
+      target: { value: 'handoff' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Start dictation' }));
+    const engine = FakeSpeechRecognition.instances.at(-1)!;
+    act(() => engine.result([['Handoff update', false]]));
+    const submitted = vi.fn();
+    input().closest('form')!.addEventListener('submit', submitted);
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(submitted).not.toHaveBeenCalled();
+    expect(api.newsFeed.post).not.toHaveBeenCalled();
+    expect(engine.abort).not.toHaveBeenCalled();
+    expect(input()).toHaveValue('Handoff update');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Hand off to' }), {
+      target: { value: 'codex' },
+    });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    await screen.findByText('Update published.');
+    expect(submitted).toHaveBeenCalledOnce();
+    expect(vi.mocked(api.newsFeed.post).mock.calls[0][0]).toMatchObject({
+      body: 'Handoff update',
+      kind: 'handoff',
+      handoff_to: 'codex',
+    });
+    expect(engine.abort).toHaveBeenCalledOnce();
+  });
+  it('posts voiced text once, retains an uncertain receipt on retry, and ignores late speech', async () => {
+    installSpeechRecognition();
+    await renderFeed();
+    vi.mocked(api.newsFeed.post).mockRejectedValueOnce(
+      new Error('Uncertain publication'),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Start dictation' }));
+    const engine = FakeSpeechRecognition.instances.at(-1)!;
+    const late = engine.onresult!;
+    act(() => engine.result([['Visible update', false]]));
+    expect(input()).toHaveValue('Visible update');
+    expect(input()).toHaveFocus();
+    expect(
+      screen.queryByRole('button', { name: 'Post update' }),
+    ).not.toBeInTheDocument();
+    fireEvent.keyDown(input(), { key: 'Enter', shiftKey: true });
+    fireEvent.keyDown(input(), { key: 'Enter', isComposing: true });
+    expect(api.newsFeed.post).not.toHaveBeenCalled();
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    fireEvent.submit(input().closest('form')!);
+    expect(api.newsFeed.post).toHaveBeenCalledTimes(1);
+    expect(engine.abort).toHaveBeenCalledOnce();
+    expect(engine.stop).not.toHaveBeenCalled();
+    await screen.findByRole('alert');
+    expect(input()).toHaveValue('Visible update');
+    const original = vi.mocked(api.newsFeed.post).mock.calls[0][0];
+    expect(original.body).toBe('Visible update');
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    await screen.findByText('Update published.');
+    expect(vi.mocked(api.newsFeed.post).mock.calls[1][0]).toEqual(original);
+    expect(input()).toHaveValue('');
+    fireEvent.change(input(), { target: { value: 'Next update' } });
+    act(() =>
+      late({
+        resultIndex: 0,
+        results: [{ isFinal: true, 0: { transcript: 'Late words' } }],
+      }),
+    );
+    expect(input()).toHaveValue('Next update');
+  });
+
+  it('retains voiced text and releases its guard if stopping the microphone fails', async () => {
+    installSpeechRecognition();
+    await renderFeed();
+    fireEvent.click(screen.getByRole('button', { name: 'Start dictation' }));
+    const engine = FakeSpeechRecognition.instances.at(-1)!;
+    act(() => engine.result([['Keep this update', false]]));
+    engine.abort.mockImplementationOnce(() => {
+      throw new Error('Microphone could not stop');
+    });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(api.newsFeed.post).not.toHaveBeenCalled();
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Microphone could not stop',
+    );
+    expect(input()).toHaveValue('Keep this update');
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    await screen.findByText('Update published.');
+    expect(api.newsFeed.post).toHaveBeenCalledTimes(1);
+  });
   it('filters all posts before pagination and keeps compose metadata independent', async () => {
     updates = updates.map((item) => ({
       ...item,

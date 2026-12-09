@@ -5,6 +5,9 @@ import { api, type NewsFeedInput, type NewsFeedKind } from '../api';
 import { Pagination } from '../components/Pagination';
 import { MessageCard } from '../components/MessageCard';
 import { DictationButton } from '../components/DictationButton';
+import { DictationSubmit } from '../components/DictationSubmit';
+import { useDictationComposer } from '../hooks/useDictationComposer';
+import { withSubmissionLock } from '../utils/submissionLock';
 import { FilterBar } from '../components/FilterBar';
 import {
   COMPOSER_MAX_LENGTH,
@@ -33,7 +36,14 @@ export function NewsFeedPage() {
   const filterPending = queryProject !== filterProject.trim();
   const [handoffTo, setHandoffTo] = useState('');
   const [saving, setSaving] = useState(false);
-  const [dictating, setDictating] = useState(false);
+  const {
+    inputRef,
+    dictationRef,
+    active: dictating,
+    onActiveChange,
+    onKeyDown,
+    snapshotAndStop,
+  } = useDictationComposer(body);
   const savingRef = useRef(false);
   const submission = useRef<{ signature: string; input: NewsFeedInput } | null>(
     null,
@@ -81,48 +91,43 @@ export function NewsFeedPage() {
 
   async function postUpdate(event: FormEvent) {
     event.preventDefault();
-    if (
-      savingRef.current ||
-      dictating ||
-      !body.trim() ||
-      (kind === 'handoff' && !handoffTo.trim())
-    )
-      return;
-    const fields = {
-      body: body.trim(),
-      kind,
-      project: postProject.trim(),
-      handoff_to: kind === 'handoff' ? handoffTo.trim() : '',
-    };
-    const signature = JSON.stringify(fields);
-    if (submission.current?.signature !== signature) {
-      submission.current = {
-        signature,
-        input: { ...fields, request_id: crypto.randomUUID() },
-      };
-    }
-    savingRef.current = true;
-    setSaving(true);
-    setPostError(null);
-    setPublished(false);
-    try {
-      await api.newsFeed.post(submission.current.input);
-    } catch (error) {
-      if (isMounted())
-        setPostError(error instanceof Error ? error.message : String(error));
-      savingRef.current = false;
-      if (isMounted()) setSaving(false);
-      return;
-    }
-    if (!isMounted()) return;
-    submission.current = null;
-    setBody('');
-    setKind('progress');
-    setPostProject('');
-    setHandoffTo('');
-    setPublished(true);
-    savingRef.current = false;
-    setSaving(false);
+    if (!body.trim() || (kind === 'handoff' && !handoffTo.trim())) return;
+    const acknowledged = await withSubmissionLock(savingRef, async () => {
+      setSaving(true);
+      setPostError(null);
+      setPublished(false);
+      try {
+        const fields = {
+          body: snapshotAndStop().trim(),
+          kind,
+          project: postProject.trim(),
+          handoff_to: kind === 'handoff' ? handoffTo.trim() : '',
+        };
+        const signature = JSON.stringify(fields);
+        if (submission.current?.signature !== signature) {
+          submission.current = {
+            signature,
+            input: { ...fields, request_id: crypto.randomUUID() },
+          };
+        }
+        await api.newsFeed.post(submission.current.input);
+        if (!isMounted()) return false;
+        submission.current = null;
+        setBody('');
+        setKind('progress');
+        setPostProject('');
+        setHandoffTo('');
+        setPublished(true);
+        return true;
+      } catch (error) {
+        if (isMounted())
+          setPostError(error instanceof Error ? error.message : String(error));
+        return false;
+      } finally {
+        if (isMounted()) setSaving(false);
+      }
+    });
+    if (!acknowledged) return;
     // Publication is already confirmed; a failed refresh must not become a failed send.
     const refreshed = await currentRefreshAfterPost.current();
     if (refreshed && isMounted()) focusLatest();
@@ -352,9 +357,10 @@ export function NewsFeedPage() {
               )}
             </div>
           </details>
-          <div className="news-feed-compose-row">
+          <div className="news-feed-compose-row dictation-composer-row">
             <div className="dictation-field">
               <textarea
+                ref={inputRef}
                 className="input"
                 aria-label="Update"
                 value={body}
@@ -362,26 +368,26 @@ export function NewsFeedPage() {
                 required
                 maxLength={COMPOSER_MAX_LENGTH}
                 onChange={(event) => setBody(event.target.value)}
+                onKeyDown={onKeyDown}
                 placeholder="Share an update as User"
               />
               <DictationButton
+                ref={dictationRef}
                 value={body}
                 onChange={setBody}
-                onActiveChange={setDictating}
+                onActiveChange={onActiveChange}
                 disabled={saving}
               />
             </div>
-            <button
-              className="btn btn-primary"
+            <DictationSubmit
+              active={dictating}
+              label={saving ? 'Posting...' : 'Post update'}
               disabled={
                 saving ||
-                dictating ||
                 !body.trim() ||
                 (kind === 'handoff' && !handoffTo.trim())
               }
-            >
-              {saving ? 'Posting...' : 'Post update'}
-            </button>
+            />
           </div>
           <span className="text-muted-sm">
             Posting as User · Markdown and links supported

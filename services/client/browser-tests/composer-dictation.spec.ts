@@ -7,7 +7,62 @@ import {
 } from './geometry';
 import { fakeSpeech, speak, type VoiceWindow } from './speechFixture';
 
-test('Chat dictation enters a reviewable draft and stops before explicit Send', async ({
+const emptyFeed = {
+  items: [],
+  total: 0,
+  next_after_id: 0,
+  next_before_id: null,
+  has_more: false,
+};
+
+test('News Feed validates the handoff recipient without ending dictation or posting', async ({
+  page,
+  fixtureAPI,
+}) => {
+  await fakeSpeech(page);
+  fixtureAPI.get('/api/news-feed', emptyFeed);
+  let posts = 0;
+  fixtureAPI.mock('POST', '/api/news-feed', ({ request }: APIRequest) => {
+    posts++;
+    expect(request.postDataJSON()).toMatchObject({
+      body: 'Hand this over',
+      kind: 'handoff',
+      handoff_to: 'codex',
+    });
+    return {
+      id: 1,
+      author: 'user',
+      ...request.postDataJSON(),
+      created_at: '2026-12-09T00:00:00Z',
+    };
+  });
+  await page.goto('/news-feed');
+  await page.getByText('Post details', { exact: true }).click();
+  await page
+    .getByRole('combobox', { name: 'Update type' })
+    .selectOption('handoff');
+  await page
+    .getByRole('button', { name: 'Start dictation', exact: true })
+    .click();
+  await speak(page, 'Hand this over', false);
+  const input = page.getByRole('textbox', { name: 'Update', exact: true });
+  const recipient = page.getByRole('textbox', { name: 'Hand off to' });
+  await input.press('Enter');
+  await expect(recipient).toBeFocused();
+  expect(posts).toBe(0);
+  await expect(input).toHaveValue('Hand this over');
+  await expect(
+    page.getByRole('button', { name: 'Stop dictation', exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => (window as VoiceWindow).testRecognitionAborted),
+  ).toBeFalsy();
+  await recipient.fill('codex');
+  await input.press('Enter');
+  await expect.poll(() => posts).toBe(1);
+});
+
+test('Chat dictation sends visible speech with Enter and keeps Shift+Enter for newlines', async ({
   page,
   fixtureAPI,
 }) => {
@@ -18,6 +73,7 @@ test('Chat dictation enters a reviewable draft and stops before explicit Send', 
   fixtureAPI.get('/api/chat/1', chatDetail(room, []));
   let sends = 0;
   fixtureAPI.mock('POST', '/api/chat/1/messages', ({ request }: APIRequest) => {
+    expect(request.postDataJSON().body).toBe('Typed first spoken next\n');
     sends += 1;
     return {
       id: 1,
@@ -36,35 +92,47 @@ test('Chat dictation enters a reviewable draft and stops before explicit Send', 
   });
   await expectControlReachable(mic);
   await mic.click();
-  await speak(page, 'spoken next');
+  await speak(page, 'spoken next', false);
   await expect(input).toHaveValue('Typed first spoken next');
   await expect(
     page.getByRole('button', { name: 'Send', exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   expect(sends).toBe(0);
-  await page
-    .getByRole('button', { name: 'Stop dictation', exact: true })
-    .click();
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(input).toBeFocused();
+  await input.press('Shift+Enter');
+  await expect(input).toHaveValue('Typed first spoken next\n');
+  await expectDocumentContained(page);
+  await expectControlsUnclipped(page);
+  const late = await page.evaluateHandle(
+    () => (window as VoiceWindow).testRecognition!.onresult!,
+  );
+  await input.press('Enter');
   await expect.poll(() => sends).toBe(1);
+  await expect(input).toHaveValue('');
+  await input.fill('Next draft');
+  await late.evaluate((callback) =>
+    callback({
+      resultIndex: 0,
+      results: [{ isFinal: true, 0: { transcript: 'Late words' } }],
+    }),
+  );
+  await expect(input).toHaveValue('Next draft');
+  expect(
+    await page.evaluate(() => (window as VoiceWindow).testRecognitionAborted),
+  ).toBe(true);
   await expectDocumentContained(page);
   await expectControlsUnclipped(page);
 });
 
-test('News Feed dictation remains unsent until explicitly posted', async ({
+test('News Feed dictation posts visible speech with Enter and keeps Shift+Enter for newlines', async ({
   page,
   fixtureAPI,
 }) => {
   await fakeSpeech(page);
-  fixtureAPI.get('/api/news-feed', {
-    items: [],
-    total: 0,
-    next_after_id: 0,
-    next_before_id: null,
-    has_more: false,
-  });
+  fixtureAPI.get('/api/news-feed', emptyFeed);
   let posts = 0;
   fixtureAPI.mock('POST', '/api/news-feed', ({ request }: APIRequest) => {
+    expect(request.postDataJSON().body).toBe('My update with voice');
     posts += 1;
     return {
       id: 1,
@@ -82,17 +150,34 @@ test('News Feed dictation remains unsent until explicitly posted', async ({
   });
   await expectControlReachable(mic);
   await mic.click();
-  await speak(page, 'with voice');
+  await speak(page, 'with voice', false);
   await expect(input).toHaveValue('My update with voice');
   await expect(
     page.getByRole('button', { name: 'Post update', exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   expect(posts).toBe(0);
-  await page
-    .getByRole('button', { name: 'Stop dictation', exact: true })
-    .click();
-  await page.getByRole('button', { name: 'Post update', exact: true }).click();
+  await expect(input).toBeFocused();
+  await input.press('Shift+Enter');
+  await expect(input).toHaveValue('My update with voice\n');
+  await expectDocumentContained(page);
+  await expectControlsUnclipped(page);
+  const late = await page.evaluateHandle(
+    () => (window as VoiceWindow).testRecognition!.onresult!,
+  );
+  await input.press('Enter');
   await expect.poll(() => posts).toBe(1);
+  await expect(input).toHaveValue('');
+  await input.fill('Next update');
+  await late.evaluate((callback) =>
+    callback({
+      resultIndex: 0,
+      results: [{ isFinal: true, 0: { transcript: 'Late words' } }],
+    }),
+  );
+  await expect(input).toHaveValue('Next update');
+  expect(
+    await page.evaluate(() => (window as VoiceWindow).testRecognitionAborted),
+  ).toBe(true);
   await expectDocumentContained(page);
   await expectControlsUnclipped(page);
 });
@@ -106,13 +191,7 @@ test('Unsupported speech leaves typing and the existing draft available', async 
     target.SpeechRecognition = undefined;
     target.webkitSpeechRecognition = undefined;
   });
-  fixtureAPI.get('/api/news-feed', {
-    items: [],
-    total: 0,
-    next_after_id: 0,
-    next_before_id: null,
-    has_more: false,
-  });
+  fixtureAPI.get('/api/news-feed', emptyFeed);
   await page.goto('/news-feed');
   await expect(
     page.getByRole('button', { name: 'Start dictation' }),
@@ -130,13 +209,7 @@ test('Available native speech constructor initializes without activating a micro
   page,
   fixtureAPI,
 }) => {
-  fixtureAPI.get('/api/news-feed', {
-    items: [],
-    total: 0,
-    next_after_id: 0,
-    next_before_id: null,
-    has_more: false,
-  });
+  fixtureAPI.get('/api/news-feed', emptyFeed);
   await page.goto('/news-feed');
   const available = await page.evaluate(() => {
     const target = window as VoiceWindow;

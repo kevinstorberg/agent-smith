@@ -6,7 +6,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, type NewsFeedUpdate } from '../../api';
+import { api, type ChatMessage, type NewsFeedUpdate } from '../../api';
 import { renderWithProviders } from '../../test-utils';
 import {
   FakeSpeechRecognition,
@@ -38,6 +38,15 @@ const room = {
   closed_at: null,
 };
 const other = { ...room, id: 2, topic: 'Second room' };
+function chatMessage(id: number, body: string, roomId = room.id): ChatMessage {
+  return {
+    id,
+    room_id: roomId,
+    body,
+    author: 'user',
+    created_at: room.created_at,
+  };
+}
 const update: NewsFeedUpdate = {
   id: 1,
   author: 'user',
@@ -73,13 +82,9 @@ beforeEach(() => {
     has_more: false,
   }));
   vi.mocked(api.chat.config).mockResolvedValue({ participants: [] });
-  vi.mocked(api.chat.postMessage).mockImplementation(async (id, body) => ({
-    id: 1,
-    room_id: id,
-    body,
-    author: 'user',
-    created_at: room.created_at,
-  }));
+  vi.mocked(api.chat.postMessage).mockImplementation(async (id, body) =>
+    chatMessage(1, body, id),
+  );
   vi.mocked(api.newsFeed.read).mockResolvedValue({
     items: [],
     total: 0,
@@ -100,26 +105,102 @@ afterEach(() => {
 });
 
 describe('composer dictation', () => {
-  it('requires review and explicit Send after Chat dictation', async () => {
+  it('sends the visible speech once through the guarded form and ignores late speech', async () => {
+    let resolve!: (value: ChatMessage) => void;
+    vi.mocked(api.chat.postMessage).mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done;
+      }),
+    );
+    renderWithProviders(<ChatPage />);
+    await screen.findByRole('textbox', { name: 'Message' });
+    const input = screen.getByLabelText('Message');
+    fireEvent.click(screen.getByRole('button', { name: 'Start dictation' }));
+    const engine = FakeSpeechRecognition.instances.at(-1)!;
+    const late = engine.onresult!;
+    act(() => engine.result([['Visible speech', false]]));
+    expect(input).toHaveValue('Visible speech');
+    expect(input).toHaveFocus();
+    expect(
+      screen.queryByRole('button', { name: 'Send' }),
+    ).not.toBeInTheDocument();
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+    expect(api.chat.postMessage).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.submit(input.closest('form')!);
+    expect(api.chat.postMessage).toHaveBeenCalledExactlyOnceWith(
+      room.id,
+      'Visible speech',
+    );
+    expect(engine.abort).toHaveBeenCalledOnce();
+    expect(engine.stop).not.toHaveBeenCalled();
+    await act(async () => resolve(chatMessage(21, 'Visible speech')));
+    expect(input).toHaveValue('');
+    fireEvent.change(input, { target: { value: 'Next draft' } });
+    act(() =>
+      late({
+        resultIndex: 0,
+        results: [{ isFinal: true, 0: { transcript: 'Late words' } }],
+      }),
+    );
+    expect(input).toHaveValue('Next draft');
+  });
+
+  it('releases the submission guard after microphone and network failures so the draft can be retried', async () => {
+    vi.mocked(api.chat.postMessage)
+      .mockRejectedValueOnce(new Error('Send failed'))
+      .mockResolvedValueOnce(chatMessage(22, 'Retain my draft'));
+    renderWithProviders(<ChatPage />);
+    await screen.findByRole('textbox', { name: 'Message' });
+    const input = screen.getByLabelText('Message');
+    fireEvent.click(screen.getByRole('button', { name: 'Start dictation' }));
+    const engine = FakeSpeechRecognition.instances.at(-1)!;
+    act(() => engine.result([['Retain my draft', false]]));
+    engine.abort.mockImplementationOnce(() => {
+      throw new Error('Stop failed');
+    });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Enter' });
+    });
+    expect(api.chat.postMessage).not.toHaveBeenCalled();
+    expect(input).toHaveValue('Retain my draft');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(input).toBeEnabled());
+    expect(api.chat.postMessage).toHaveBeenCalledTimes(1);
+    expect(input).toHaveValue('Retain my draft');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(input).toHaveValue(''));
+    expect(api.chat.postMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends the visible Chat draft with Enter during manual-stop finalization', async () => {
     renderWithProviders(<ChatPage />);
     const input = await screen.findByRole('textbox', { name: 'Message' });
     fireEvent.change(input, { target: { value: 'Typed first' } });
     start();
     act(() => engine().onstart?.());
-    act(() => engine().result([['Spoken next', true]]));
+    act(() => engine().result([['Spoken next', false]]));
     expect(input).toHaveValue('Typed first Spoken next');
     expect(api.chat.postMessage).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(
+      screen.queryByRole('button', { name: 'Send' }),
+    ).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Stop dictation' }));
-    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
-    act(() => engine().onend?.());
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(engine().stop).toHaveBeenCalledOnce();
+    expect(
+      screen.queryByRole('button', { name: 'Send' }),
+    ).not.toBeInTheDocument();
+    fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() =>
       expect(api.chat.postMessage).toHaveBeenCalledExactlyOnceWith(
         1,
         'Typed first Spoken next',
       ),
     );
+    expect(engine().abort).toHaveBeenCalledOnce();
   });
 
   it('aborts old-room recognition and rejects late words after switching rooms', async () => {
@@ -176,7 +257,9 @@ describe('composer dictation', () => {
     const input = screen.getByRole('textbox', { name: 'Update' });
     fireEvent.change(input, { target: { value: 'Typed update' } });
     start();
-    expect(screen.getByRole('button', { name: 'Post update' })).toBeDisabled();
+    expect(
+      screen.queryByRole('button', { name: 'Post update' }),
+    ).not.toBeInTheDocument();
     expect(api.newsFeed.post).not.toHaveBeenCalled();
     finish('and spoken detail');
     fireEvent.click(screen.getByRole('button', { name: 'Post update' }));
