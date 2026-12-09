@@ -138,7 +138,7 @@ export function useActionItemQueue({
   }, [canDrag]);
 
   usePolling(() => refresh({ showLoading: false }), {
-    enabled: active && !disabled && !snapshot && !busy,
+    enabled: active && !disabled && !snapshot && !busy && !editing,
   });
   useEffect(() => {
     if (

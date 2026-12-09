@@ -8,6 +8,7 @@ import { CopyButton } from '../components/CopyButton';
 import { useNotification } from '../context/useNotification';
 import { usePagination } from '../hooks/usePagination';
 import { useApiRead } from '../hooks/useApiRead';
+import { usePolling } from '../hooks/usePolling';
 import { useMemoryCursorPagination } from '../hooks/useMemoryCursorPagination';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { parseTags } from '../utils/tags';
@@ -158,6 +159,7 @@ export function MemoryPage() {
       : offsetPage.refresh;
   const controlsDisabled =
     loading || saving || !!editingId || !!confirmDeleteId;
+  usePolling(() => refresh(), { intervalMs: null, enabled: !controlsDisabled });
 
   const onSortChange = (value: string) => {
     if (mode === 'search')

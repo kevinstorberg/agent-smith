@@ -23,6 +23,25 @@ def test_role_override_uses_chat_names_from_documented_defaults(tmp_path):
     )
 
 
+def test_assistant_settings_are_a_validated_role_and_invalid_tuning_fails():
+    from scripts.shared.settings import validate_setting_names
+    from services.graphs.model_config import load_model_config
+
+    values = read_env_file(Path(__file__).resolve().parents[1] / ".env.default")
+    values.update(
+        MODEL_AUTH_MODE="api_key", MODEL_API_KEY="bedrock-test-key-0000000000000000"
+    )
+    validate_setting_names(values)
+    values["ASSISTANT_MODEL_PRESET"] = "KIMI_K3"
+    values["ASSISTANT_MODEL_EXTRA_BODY"] = "{}"
+    assert (
+        load_model_config("assistant", env=values).model_id == "us.moonshotai.kimi-k3"
+    )
+    values["ASSISTANT_MODEL_MAX_TOKENS"] = "invalid"
+    with pytest.raises(ValueError, match="ASSISTANT_MODEL_MAX_TOKENS"):
+        load_model_config("assistant", env=values)
+
+
 def test_conflicting_process_and_file_credentials_fail_without_values(tmp_path):
     (tmp_path / ".env").write_text("MODEL_API_KEY=PRIVATE_FILE_KEY\n")
     with pytest.raises(ValueError, match="Settings conflict.*MODEL_API_KEY") as failure:
@@ -90,6 +109,7 @@ def test_config_report_resolves_every_role_without_network_or_secrets(monkeypatc
     assert report["meeting_auth_recovery_hours"] == 48
     assert "PRIVATE" not in json.dumps(report)
     assert report["models"]["meeting_memory"] == "us.moonshotai.kimi-k3"
+    assert report["models"]["assistant"] == "openai.gpt-oss-20b-1:0"
     assert report["models"]["meeting_speaker"] == "openai.gpt-oss-20b-1:0"
     assert report["models"]["chat_qwen"] == "qwen.qwen3-coder-480b-a35b-instruct"
     assert report["model_authentication"] == "aws_profile"

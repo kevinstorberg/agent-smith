@@ -7,6 +7,7 @@ import { ScrollableTable } from '../components/ScrollableTable';
 import { DateCell } from '../components/table';
 import { useActionItemWrites } from '../hooks/useActionItemWrites';
 import { useApiRead } from '../hooks/useApiRead';
+import { usePolling } from '../hooks/usePolling';
 import { epicOptionLabel } from '../utils/actionItemEpics';
 import './epics.css';
 
@@ -38,6 +39,10 @@ export function EpicsIndexPage() {
   );
   const disabled =
     catalog.loading || Boolean(catalog.error) || busy || editing !== null;
+  usePolling(() => catalog.refresh({ showLoading: false }), {
+    intervalMs: null,
+    enabled: !catalog.loading && !busy && editing === null,
+  });
 
   function rememberFocus() {
     focusRef.current = {

@@ -37,11 +37,14 @@ export async function fakeSpeech(page: Page) {
   });
 }
 
-export async function speak(page: Page, text: string) {
-  await page.evaluate((transcript) => {
-    (window as VoiceWindow).testRecognition!.onresult?.({
-      resultIndex: 0,
-      results: [{ isFinal: true, 0: { transcript } }],
-    });
-  }, text);
+export async function speak(page: Page, text: string, final = true) {
+  await page.evaluate(
+    ({ transcript, isFinal }) => {
+      (window as VoiceWindow).testRecognition!.onresult?.({
+        resultIndex: 0,
+        results: [{ isFinal, 0: { transcript } }],
+      });
+    },
+    { transcript: text, isFinal: final },
+  );
 }

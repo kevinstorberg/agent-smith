@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router';
 import { api } from '../api';
 import type { EvalSuite, EvalScenario } from '../api';
@@ -14,6 +14,7 @@ import { usePageLifetime } from '../hooks/usePageLifetime';
 import { useNotification } from '../context/useNotification';
 import { makeKeyboardClickable } from '../utils/a11y';
 import { validators } from '../utils/validation';
+import { usePolling } from '../hooks/usePolling';
 
 const SCENARIO_COLUMNS = {
   name: {
@@ -125,17 +126,38 @@ export function EvalSuiteDetailPage() {
   const [newName, setNewName] = useState('');
   const [newPrompt, setNewPrompt] = useState('');
 
-  const loadSuite = () => {
+  const loadSuite = useCallback(async () => {
     if (isNew) return;
-    api.evalConfigs.suites.get(Number(id)).then((data) => {
+    try {
+      const data = await api.evalConfigs.suites.get(Number(id));
+      if (!isCurrent()) return;
       setSuite(data);
       setScenarios(data.scenarios || []);
-    });
-  };
+    } catch (error) {
+      if (isCurrent())
+        notify(
+          error instanceof Error
+            ? error.message
+            : 'Could not refresh evaluation suite.',
+          'error',
+        );
+    }
+  }, [id, isNew, isCurrent, notify]);
 
   useEffect(() => {
-    loadSuite();
-  }, [id, isNew]); // eslint-disable-line react-hooks/exhaustive-deps
+    void loadSuite();
+  }, [loadSuite]);
+
+  usePolling(loadSuite, {
+    intervalMs: null,
+    enabled:
+      !isNew &&
+      !editing &&
+      !saving &&
+      editingScenarioId === null &&
+      !addingScenario &&
+      !deleteMutation.loading,
+  });
 
   const startEditing = () => {
     startEdit({
