@@ -1,3 +1,4 @@
+import { request as requestJSON } from '../api';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActionReceiptCard,
@@ -5,6 +6,7 @@ import {
 } from './ActionReceiptCard';
 import { DictationButton } from './DictationButton';
 import { MessageCard } from './MessageCard';
+import { TranscriptScroll } from './TranscriptScroll';
 import './assistant.css';
 
 type Snapshot = {
@@ -24,25 +26,18 @@ type ModelInfo = {
   account: string | null;
 };
 
-async function api<T>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch('/api/assistant' + path, {
-    ...(body === undefined
-      ? {}
+function api<T>(path: string, body?: unknown): Promise<T> {
+  return requestJSON<T>(
+    '/api/assistant' + path,
+    body === undefined
+      ? undefined
       : {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
-        }),
-    signal: AbortSignal.timeout(70000),
-  });
-  const result = await response.json();
-  if (!response.ok)
-    throw new Error(
-      typeof result.detail === 'string'
-        ? result.detail
-        : 'The assistant request failed.',
-    );
-  return result as T;
+        },
+    70000,
+  );
 }
 
 function savedConversation(): string {
@@ -74,7 +69,7 @@ export function AssistantDock() {
   const request = useRef<{ id: string; body: string } | null>(null);
   const launcher = useRef<HTMLButtonElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const transcript = useRef<HTMLDivElement>(null);
+  const [sentRequest, setSentRequest] = useState<string | null>(null);
   const current = useRef({ conversation, busy });
   const generation = useRef(0);
   const submitting = useRef(false);
@@ -197,15 +192,6 @@ export function AssistantDock() {
     };
   }, [connection]);
 
-  useEffect(() => {
-    const element = transcript.current;
-    if (
-      element &&
-      element.scrollHeight - element.scrollTop - element.clientHeight < 200
-    )
-      element.scrollTop = element.scrollHeight;
-  }, [snapshot]);
-
   function close() {
     setOpen(false);
     launcher.current?.focus();
@@ -238,6 +224,7 @@ export function AssistantDock() {
         confirm_all: confirmAll,
       });
       accept(value);
+      setSentRequest(request.current.id);
       setDraft('');
       request.current = null;
     } catch (cause) {
@@ -435,11 +422,11 @@ export function AssistantDock() {
               </p>
             )}
           </details>
-          <div
+          <TranscriptScroll
+            label="Assistant conversation"
             className="assistant-transcript"
-            ref={transcript}
-            tabIndex={0}
-            aria-label="Assistant conversation"
+            revision={`${snapshot?.messages.length}:${snapshot?.turn?.status}:${snapshot?.actions.map((action) => action.status).join(',')}`}
+            sentMessageId={sentRequest}
           >
             {!snapshot?.messages.length && (
               <p className="assistant-welcome">
@@ -478,7 +465,7 @@ export function AssistantDock() {
             {snapshot?.turn?.error && (
               <p role="status">{snapshot.turn.error}</p>
             )}
-          </div>
+          </TranscriptScroll>
           {error && (
             <div className="assistant-error" role="alert">
               {error}

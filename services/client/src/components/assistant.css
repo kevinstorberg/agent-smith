@@ -182,3 +182,7 @@
 .assistant-composer-actions > .btn {
   align-self: flex-start;
 }
+
+.assistant-panel .chat-transcript-area {
+  min-height: 45px;
+}

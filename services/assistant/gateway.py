@@ -16,7 +16,7 @@ from mcp.client.stdio import stdio_client, get_default_environment
 from mcp.client.streamable_http import streamablehttp_client
 from mcp.types import Implementation
 
-from scripts.shared.env import expand_env
+from scripts.shared.env import expand_env, env_references
 from scripts.shared.agents import AGENT_TARGETS
 from scripts.shared.claude_repo_scope import resolve_repo
 from scripts.shared.paths import REPO_ROOT
@@ -132,20 +132,39 @@ class Gateway:
             if not source_enabled(row, DEVICE_NAME, roots):
                 continue
             config = row.get("content", {}).get("metadata", {})
+            references = env_references(config)
+            if references:
+                try:
+                    environ = _local_tool_environment(config)
+                except (OSError, ValueError):
+                    environ = {}
+                resolved_environment = {name: environ.get(name) for name in references}
+            else:
+                resolved_environment = {}
+            missing_environment = any(
+                not value for value in resolved_environment.values()
+            )
             digest = fingerprint(
                 {
                     "id": row["id"],
                     "version": row["version"],
                     "config": config,
                     "scopes": row["configs"],
+                    "environment": resolved_environment,
                 }
             )
             key = str(row["id"])
-            url = urlparse(config.get("url", ""))
             local = None
-            if url.hostname in ("localhost", "127.0.0.1", "::1") and url.port == int(
-                DASHBOARD_PORT
-            ):
+            try:
+                url = urlparse(config.get("url", ""))
+                is_local = url.hostname in (
+                    "localhost",
+                    "127.0.0.1",
+                    "::1",
+                ) and url.port == int(DASHBOARD_PORT)
+            except ValueError:
+                is_local = False
+            if not missing_environment and is_local:
                 candidate = native.get(url.path.strip("/").removeprefix("mcp/"))
                 if candidate and candidate.settings.auth is None:
                     local = candidate

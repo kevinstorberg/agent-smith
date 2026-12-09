@@ -173,3 +173,67 @@ test('Opening, collapsing and restoring history never sends a message', async ({
     fixtureAPI.requests.filter((request) => request.method === 'POST'),
   ).toHaveLength(0);
 });
+
+test('Long assistant history starts at latest and preserves reading position through updates', async ({
+  page,
+  fixtureAPI,
+}) => {
+  await page.addInitScript(
+    (value) => localStorage.setItem('smith-conversation', value),
+    id,
+  );
+  const state = {
+    ...initial(),
+    messages: Array.from({ length: 60 }, (_, index) => ({
+      type: 'ai',
+      data: {
+        content: `Reply ${index + 1}: ${'A detailed response about the current work. '.repeat(6)}`,
+      },
+    })),
+  };
+  fixtureAPI.get(root + '/config', {
+    model: 'configured-model',
+    profile: 'company',
+    region: 'us-east-1',
+    account: '123456789012',
+  });
+  fixtureAPI.get(root + '/tools', { servers: [], tool_count: 0 });
+  fixtureAPI.get(conversation, () => state);
+  await page.goto('/missing-page');
+  await page.getByRole('button', { name: 'Ask Smith', exact: true }).click();
+  const history = page.getByRole('region', {
+    name: 'Assistant conversation',
+    exact: true,
+  });
+  await expect(history.locator('article')).toHaveCount(60);
+  const bottom = () =>
+    history.evaluate(
+      (element) =>
+        element.scrollHeight - element.scrollTop - element.clientHeight,
+    );
+  await expect.poll(bottom).toBeLessThanOrEqual(1);
+  await history.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await expect(
+    page.getByRole('button', { name: 'Jump to latest', exact: true }),
+  ).toBeVisible();
+  state.messages.push({
+    type: 'ai',
+    data: { content: 'A new reply while you read older work.' },
+  });
+  await expect(history.locator('article')).toHaveCount(61);
+  expect(await history.evaluate((element) => element.scrollTop)).toBe(0);
+  await page
+    .getByRole('button', { name: 'Jump to latest', exact: true })
+    .click();
+  await expect.poll(bottom).toBeLessThanOrEqual(1);
+  await page
+    .getByRole('button', { name: 'Close assistant', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Ask Smith', exact: true }).click();
+  await expect.poll(bottom).toBeLessThanOrEqual(1);
+  expect(
+    fixtureAPI.requests.filter((request) => request.method === 'POST'),
+  ).toHaveLength(0);
+});

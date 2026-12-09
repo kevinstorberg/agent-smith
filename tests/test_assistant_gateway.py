@@ -319,6 +319,28 @@ async def test_bootstrap_uses_actual_mcp_list_result_envelope_and_keeps_aliases(
         tool for tool in gateway.tools.values() if tool.name == "action_item_create"
     ]
     assert len(create) == 2 and create[0].key != create[1].key
+    records[1]["content"]["metadata"]["headers"] = {
+        "Authorization": "${ASSISTANT_FIXTURE_TOKEN}"
+    }
+    monkeypatch.setenv("ASSISTANT_FIXTURE_TOKEN", "fixture-one")
+    old = (await gateway.read_sources())["2"].fingerprint
+    monkeypatch.setenv("ASSISTANT_FIXTURE_TOKEN", "fixture-two")
+    assert (await gateway.read_sources())["2"].fingerprint != old
+    from copy import deepcopy
+
+    broken = deepcopy(records[1])
+    broken.update(id=3, name="broken-server")
+    broken["content"]["metadata"] = {"url": "http://[invalid"}
+    records.append(broken)
+    discovered = await Gateway().discover()
+    assert next(row for row in discovered.statuses if row["key"] == "3")[
+        "status"
+    ].startswith("unavailable")
+    assert (
+        next(row for row in discovered.statuses if row["key"] == "2")["status"]
+        == "ready"
+    )
+    records.pop()
     records[0]["configs"][0]["enabled"] = False
     assert len(await gateway.read_sources()) == 1
     tool = next(tool for tool in create if tool.source.key == "1")
