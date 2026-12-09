@@ -1,0 +1,35 @@
+.dictation-control {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.dictation-control > .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dictation-control > .text-muted-sm {
+  flex: 1;
+  min-width: min(180px, 100%);
+  overflow-wrap: anywhere;
+}
+
+.dictation-feedback {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--font-sm);
+}
+
+.dictation-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

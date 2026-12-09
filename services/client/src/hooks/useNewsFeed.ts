@@ -44,7 +44,7 @@ function validatePage(page: NewsFeedPage, beforeId?: number): void {
   }
 }
 
-export function useNewsFeed(followLatest: boolean) {
+export function useNewsFeed(followLatest: () => boolean) {
   const isMounted = usePageLifetime();
   const [view, setView] = useState<FeedView>({
     page: null,
@@ -116,7 +116,7 @@ export function useNewsFeed(followLatest: boolean) {
           show ||
           !currentView.current.page ||
           (currentView.current.mode === 'latest' &&
-            follow.current &&
+            follow.current() &&
             !historyInFlight.current)
         ) {
           showSnapshot(page);

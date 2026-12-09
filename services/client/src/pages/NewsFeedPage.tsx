@@ -3,6 +3,8 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { api, type NewsFeedInput, type NewsFeedKind } from '../api';
 import { MessageCard } from '../components/MessageCard';
+import { DictationButton } from '../components/DictationButton';
+import { COMPOSER_MAX_LENGTH } from '../constants';
 import { useNewsFeed } from '../hooks/useNewsFeed';
 import { usePageLifetime } from '../hooks/usePageLifetime';
 import './newsFeed.css';
@@ -20,8 +22,8 @@ export function NewsFeedPage() {
   const [kind, setKind] = useState<NewsFeedKind>('progress');
   const [project, setProject] = useState('');
   const [handoffTo, setHandoffTo] = useState('');
-  const [atTop, setAtTop] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [dictating, setDictating] = useState(false);
   const savingRef = useRef(false);
   const submission = useRef<{ signature: string; input: NewsFeedInput } | null>(
     null,
@@ -33,13 +35,14 @@ export function NewsFeedPage() {
   const hasDraft = Boolean(
     body.trim() || project.trim() || handoffTo.trim() || kind !== 'progress',
   );
-  const feed = useNewsFeed(atTop && !hasDraft);
+  const feed = useNewsFeed(
+    () => !hasDraft && !dictating && (pane.current?.scrollTop ?? 0) <= 20,
+  );
 
   function focusLatest() {
     if (!pane.current) return;
     pane.current.scrollTop = 0;
     pane.current.focus({ preventScroll: true });
-    setAtTop(true);
   }
 
   async function navigate(action: () => Promise<boolean>) {
@@ -50,6 +53,7 @@ export function NewsFeedPage() {
     event.preventDefault();
     if (
       savingRef.current ||
+      dictating ||
       !body.trim() ||
       (kind === 'handoff' && !handoffTo.trim())
     )
@@ -162,11 +166,17 @@ export function NewsFeedPage() {
             value={body}
             disabled={saving}
             required
-            maxLength={8_000}
+            maxLength={COMPOSER_MAX_LENGTH}
             onChange={(event) => setBody(event.target.value)}
             placeholder="What changed, what did you learn, or who is taking the next step?"
           />
         </label>
+        <DictationButton
+          value={body}
+          onChange={setBody}
+          onActiveChange={setDictating}
+          disabled={saving}
+        />
         <div className="news-feed-composer-actions">
           <span className="text-muted-sm">
             Posting as User · Markdown and links supported
@@ -175,6 +185,7 @@ export function NewsFeedPage() {
             className="btn btn-primary"
             disabled={
               saving ||
+              dictating ||
               !body.trim() ||
               (kind === 'handoff' && !handoffTo.trim())
             }
@@ -293,7 +304,6 @@ export function NewsFeedPage() {
           tabIndex={0}
           ref={pane}
           aria-busy={feed.navigating || (!feed.page && feed.refreshing)}
-          onScroll={(event) => setAtTop(event.currentTarget.scrollTop <= 20)}
         >
           {!feed.page && !feed.refreshError && (
             <p className="chat-empty">Loading updates...</p>
