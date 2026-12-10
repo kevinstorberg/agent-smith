@@ -1009,10 +1009,9 @@ you are reading. **Back to latest** returns to the newest page. New messages fol
 while you are near the bottom with an empty composer; otherwise **New messages**
 lets you reveal them. Sending also returns to the latest page.
 
-Both Chat and News Feed have a **Feed height** slider and a draggable lower-right
-corner for making the feed taller. **Expand view** fills the page; **Restore view**
-or Escape returns to the previous height. These view changes keep the same draft,
-transcript and active dictation session.
+Use the **Full screen** button in either feed to open it in a full-screen modal.
+Use **Close** or Escape to return. The feed uses one scrolling surface, with no
+height slider or drag resizing; drafts and active dictation stay intact.
 
 For coding agents, `chat_read(room_id, after_message_id=0, wait_seconds=0, limit=20)`
 returns at most twenty unseen messages, oldest first. Save `last_message_id` and

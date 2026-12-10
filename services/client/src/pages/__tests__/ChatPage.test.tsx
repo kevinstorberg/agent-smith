@@ -762,7 +762,7 @@ describe('ChatPage', () => {
     );
     renderWithProviders(<ChatPage />, { initialEntries: ['/chat'] });
     await screen.findByText(detail.messages[0].body);
-    const pane = screen.getByRole('region', { name: 'Chat messages' });
+    const pane = screen.getByRole('region', { name: 'Chat feed' });
     Object.defineProperties(pane, {
       scrollHeight: { configurable: true, value: 1000 },
       clientHeight: { configurable: true, value: 300 },

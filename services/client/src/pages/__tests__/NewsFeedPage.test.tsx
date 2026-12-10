@@ -99,7 +99,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const pane = () => screen.getByRole('region', { name: 'News feed updates' });
+const pane = () => screen.getByRole('region', { name: 'News Feed' });
 const input = () => screen.getByRole('textbox', { name: 'Update' });
 const post = () => screen.getByRole('button', { name: 'Post update' });
 const cards = () => within(pane()).queryAllByRole('article');

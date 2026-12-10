@@ -57,7 +57,7 @@ function feedPage(rows: NewsFeedUpdate[], url: URL): NewsFeedPage {
 }
 
 function region(page: Page): Locator {
-  return page.getByRole('region', { name: 'News feed updates', exact: true });
+  return page.locator('#main-content');
 }
 
 async function expectIds(feed: Locator, newest: number, oldest: number) {
@@ -221,7 +221,7 @@ for (const count of [0, 1, 45]) {
       );
       await expect(page.getByRole('status')).toContainText('Live updates');
       const [timeline, composer] = await Promise.all([
-        region(page).boundingBox(),
+        region(page).locator('.chat-transcript').boundingBox(),
         page.getByRole('form', { name: 'Post an update' }).boundingBox(),
       ]);
       expect(composer!.y).toBeGreaterThanOrEqual(
@@ -360,18 +360,36 @@ test('News Feed follows the bottom and buffers arrivals while reading or composi
   await poll(page);
   await expectIds(region(page), 26, 7);
   await region(page).evaluate((element) => {
-    element.scrollTop = 180;
+    const first = element.querySelector('article');
+    if (!first) throw new Error('A reading anchor is required.');
+    element.scrollTop +=
+      first.getBoundingClientRect().top -
+      element.getBoundingClientRect().top +
+      100;
   });
   await expect
     .poll(() => region(page).evaluate((element) => element.scrollTop))
     .toBeGreaterThan(0);
-  const scrollTop = await region(page).evaluate((element) => element.scrollTop);
+  const reading = await region(page).evaluate((element) => {
+    const top = element.getBoundingClientRect().top;
+    const articles = [...element.querySelectorAll('article')];
+    const anchor = articles.find(
+      (article) => article.getBoundingClientRect().bottom > top + 5,
+    )!;
+    return {
+      id: articles.indexOf(anchor),
+      y: anchor.getBoundingClientRect().top,
+    };
+  });
   rows = updates(27);
   await poll(page);
   await expectIds(region(page), 26, 7);
-  expect(await region(page).evaluate((element) => element.scrollTop)).toBe(
-    scrollTop,
-  );
+  expect(
+    await region(page)
+      .locator('article')
+      .nth(reading.id)
+      .evaluate((element) => element.getBoundingClientRect().top),
+  ).toBeCloseTo(reading.y, 0);
   await page.getByRole('button', { name: 'New updates', exact: true }).click();
   await expectIds(region(page), 27, 8);
   await expect

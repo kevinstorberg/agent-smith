@@ -51,7 +51,7 @@ export function NewsFeedPage() {
   );
   const [postError, setPostError] = useState<string | null>(null);
   const [published, setPublished] = useState(false);
-  const pane = useRef<HTMLDivElement>(null);
+  const pane = useRef<HTMLElement>(null);
   const isMounted = usePageLifetime();
   const hasDraft = Boolean(
     body.trim() ||
@@ -164,7 +164,11 @@ export function NewsFeedPage() {
         </button>
       </FilterBar>
 
-      <FeedPanel label="News Feed" className="news-feed-panel">
+      <FeedPanel
+        label="News Feed"
+        className="news-feed-panel"
+        viewportRef={pane}
+      >
         <div className="news-feed-status">
           <span role="status">
             {filterPending
@@ -201,7 +205,10 @@ export function NewsFeedPage() {
               className="btn"
               disabled={feed.refreshing}
               onClick={() => {
-                void feed.retry();
+                void navigate(async () => {
+                  const refreshed = await feed.retry();
+                  return refreshed ? feed.backToLatest() : false;
+                });
               }}
             >
               Retry
@@ -254,7 +261,6 @@ export function NewsFeedPage() {
             role="region"
             aria-label="News feed updates"
             tabIndex={0}
-            ref={pane}
             aria-busy={
               filterPending || feed.navigating || (!page && feed.refreshing)
             }

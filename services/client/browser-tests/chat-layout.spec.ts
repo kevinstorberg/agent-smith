@@ -87,10 +87,7 @@ for (const height of [900, 600, 500]) {
       },
     );
     await page.goto('/chat');
-    const transcript = page.getByRole('region', {
-      name: 'Chat messages',
-      exact: true,
-    });
+    const transcript = page.locator('#main-content');
     await expect(transcript.locator('article')).toHaveCount(20);
     expect(
       (await transcriptGeometry(transcript)).usableHeight,
@@ -103,19 +100,15 @@ for (const height of [900, 600, 500]) {
     if (page.viewportSize()!.width >= 1024 && height === 900) {
       expect(
         await page
-          .locator('#main-content')
-          .evaluate((element) => element.scrollHeight - element.clientHeight),
-      ).toBeLessThanOrEqual(1);
+          .locator('.feed-panel')
+          .evaluate((element) => getComputedStyle(element).overflowY),
+      ).toBe('visible');
     }
     const roomList = page.getByRole('complementary', {
       name: 'Chat rooms',
       exact: true,
     });
-    expect(
-      await roomList.evaluate(
-        (element) => element.scrollHeight - element.clientHeight,
-      ),
-    ).toBeGreaterThan(100);
+    await expect(roomList).toHaveCSS('overflow-y', 'visible');
     await expectControlReachable(
       roomList.getByRole('button', { name: 'Next', exact: true }),
     );
@@ -142,12 +135,9 @@ for (const height of [900, 600, 500]) {
     await expect
       .poll(async () => (await transcriptGeometry(transcript)).top)
       .toBe(0);
-    expect(
-      await page.locator('#main-content').evaluate((element) => ({
-        main: element.scrollTop,
-        document: document.documentElement.scrollTop,
-      })),
-    ).toEqual(outer);
+    expect(await page.evaluate(() => document.documentElement.scrollTop)).toBe(
+      outer.document,
+    );
     const jump = page.getByRole('button', {
       name: 'Jump to latest',
       exact: true,
@@ -191,7 +181,7 @@ for (const height of [900, 600, 500]) {
       (await transcriptGeometry(transcript)).usableHeight,
     ).toBeGreaterThanOrEqual(120);
     const editCancel = page
-      .locator('.chat-room .chat-create')
+      .getByRole('form', { name: 'Edit chat room' })
       .getByRole('button', { name: 'Cancel', exact: true });
     await expectControlReachable(editCancel);
     await editCancel.click();
@@ -230,14 +220,20 @@ for (const height of [900, 500]) {
     await expect(context).toHaveText(room.context);
     await context.scrollIntoViewIfNeeded();
     await context.focus();
-    await context.press('End');
+    const feed = page.locator('#main-content');
+    await feed.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    await context.hover();
+    await page.mouse.wheel(0, 200);
     await expect
-      .poll(() => context.evaluate((element) => element.scrollTop))
+      .poll(() => feed.evaluate((element) => element.scrollTop))
       .toBeGreaterThan(0);
+    expect(await context.evaluate((element) => element.scrollTop)).toBe(0);
     expect(
       (
         await transcriptGeometry(
-          page.getByRole('region', { name: 'Chat messages', exact: true }),
+          page.getByRole('region', { name: 'Chat feed', exact: true }),
         )
       ).usableHeight,
     ).toBeGreaterThanOrEqual(120);
@@ -286,10 +282,7 @@ test('Chat keeps a reader’s position through polling and resets following when
     ),
   );
   await page.goto('/chat');
-  const transcript = page.getByRole('region', {
-    name: 'Chat messages',
-    exact: true,
-  });
+  const transcript = page.locator('#main-content');
   await expect(transcript.locator('article')).toHaveCount(20);
   await expect
     .poll(async () => (await transcriptGeometry(transcript)).bottom)

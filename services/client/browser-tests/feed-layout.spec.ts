@@ -4,7 +4,7 @@ import { fakeSpeech, speak, type VoiceWindow } from './speechFixture';
 import { expectControlReachable, expectDocumentContained } from './geometry';
 
 for (const feed of ['Chat feed', 'News Feed'] as const) {
-  test(`${feed} resizes and expands without replacing the draft or active recognition`, async ({
+  test(`${feed} opens a full-screen modal with one scroll surface and preserves live dictation`, async ({
     page,
     fixtureAPI,
   }, testInfo) => {
@@ -37,68 +37,79 @@ for (const feed of ['Chat feed', 'News Feed'] as const) {
       exact: true,
     });
     await expect(input).toBeEnabled();
-    const slider = page.getByRole('slider', { name: `${feed} height` });
-    await slider.focus();
-    await slider.press('Home');
-    await expect
-      .poll(() =>
-        panel.evaluate((element) => element.getBoundingClientRect().height),
-      )
-      .toBe(320);
-    await slider.press('ArrowRight');
-    await expect
-      .poll(() =>
-        panel.evaluate((element) => element.getBoundingClientRect().height),
-      )
-      .toBe(340);
-    await panel.scrollIntoViewIfNeeded();
-    const corner = await panel.boundingBox();
-    if (!corner) throw new Error('The resizable feed must be visible.');
-    await page.mouse.move(
-      corner.x + corner.width - 4,
-      corner.y + corner.height - 4,
-    );
-    await page.mouse.down();
-    await page.mouse.move(
-      corner.x + corner.width - 4,
-      corner.y + corner.height + 76,
-      { steps: 8 },
-    );
-    await page.mouse.up();
-    await expect
-      .poll(() =>
-        panel.evaluate((element) => element.getBoundingClientRect().height),
-      )
-      .toBeGreaterThan(340);
-    const height = await panel.evaluate(
-      (element) => element.getBoundingClientRect().height,
-    );
+    await expect(page.getByRole('slider')).toHaveCount(0);
+    expect(
+      await panel.evaluate((element) => getComputedStyle(element).resize),
+    ).toBe('none');
+    await page.locator('#main-content').evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    await expect(
+      page.getByRole('heading', {
+        name: isChat ? 'Chat Rooms' : 'News Feed',
+        exact: true,
+      }),
+    ).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: testInfo.outputPath('inline-feed.png') });
     await input.fill('Draft');
     await page
       .getByRole('button', { name: 'Start dictation', exact: true })
       .click();
     await speak(page, 'voice', false);
     const scroll = page.getByRole('region', {
-      name: isChat ? 'Chat messages' : 'News feed updates',
+      name: feed,
       exact: true,
     });
     const originalScroll = await scroll.elementHandle();
-    const previousScroll = await scroll.evaluate((element) => {
+    const pageViewport = page.locator('#main-content');
+    const previousScroll = await pageViewport.evaluate((element) => {
       element.scrollTop = Math.min(
-        30,
+        80,
         Math.max(0, element.scrollHeight - element.clientHeight),
       );
       return element.scrollTop;
+    });
+    const expectedScroll = await panel.evaluate((element) => {
+      const main = document.querySelector('#main-content')!;
+      return Math.max(
+        0,
+        main.getBoundingClientRect().top - element.getBoundingClientRect().top,
+      );
     });
     const originalInput = await input.elementHandle();
     const recognition = await page.evaluateHandle(
       () => (window as VoiceWindow).testRecognition,
     );
     await page
-      .getByRole('button', { name: 'Expand view', exact: true })
+      .getByRole('button', { name: 'Full screen', exact: true })
       .click();
-    const dialog = page.getByRole('dialog', { name: `${feed} expanded view` });
+    const dialog = page.getByRole('dialog', { name: `${feed} full screen` });
     await expect(dialog).toBeVisible();
+    expect(
+      await panel.evaluate((element) => {
+        const owners = [];
+        for (
+          let current: HTMLElement | null =
+            element instanceof HTMLElement ? element : null;
+          current;
+          current = current.parentElement
+        ) {
+          if (
+            ['auto', 'scroll'].includes(getComputedStyle(current).overflowY) &&
+            current.scrollHeight > current.clientHeight + 1
+          )
+            owners.push(current);
+        }
+        return owners.length;
+      }),
+    ).toBeLessThanOrEqual(1);
+    expect(
+      await page
+        .locator('.chat-transcript')
+        .evaluate((element) =>
+          ['auto', 'scroll'].includes(getComputedStyle(element).overflowY),
+        ),
+    ).toBe(false);
     await page.screenshot({ path: testInfo.outputPath('expanded-feed.png') });
     const bounds = await dialog.boundingBox();
     expect(bounds).toEqual({
@@ -125,8 +136,17 @@ for (const feed of ['Chat feed', 'News Feed'] as const) {
         originalScroll,
       ),
     ).toBe(true);
-    expect(await scroll.evaluate((element) => element.scrollTop)).toBe(
-      previousScroll,
+    const targetScroll = await panel.evaluate(
+      (element, requested) =>
+        Math.min(
+          requested,
+          Math.max(0, element.scrollHeight - element.clientHeight),
+        ),
+      expectedScroll,
+    );
+    expect(await scroll.evaluate((element) => element.scrollTop)).toBeCloseTo(
+      targetScroll,
+      0,
     );
     expect(
       await page.evaluate(() => getComputedStyle(document.body).overflow),
@@ -146,11 +166,10 @@ for (const feed of ['Chat feed', 'News Feed'] as const) {
     ).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(dialog).not.toBeVisible();
-    await expect
-      .poll(() =>
-        panel.evaluate((element) => element.getBoundingClientRect().height),
-      )
-      .toBe(height);
+    expect(
+      await pageViewport.evaluate((element) => element.scrollTop),
+    ).toBeCloseTo(previousScroll, 0);
+
     expect(
       await input.evaluate(
         (element, original) => element === original,
@@ -162,17 +181,17 @@ for (const feed of ['Chat feed', 'News Feed'] as const) {
       await page.evaluate(() => (window as VoiceWindow).testRecognitionAborted),
     ).not.toBe(true);
     await expect(
-      page.getByRole('button', { name: 'Expand view', exact: true }),
+      page.getByRole('button', { name: 'Full screen', exact: true }),
     ).toBeFocused();
     await page.setViewportSize({
       width: page.viewportSize()!.width,
       height: 500,
     });
     await page
-      .getByRole('button', { name: 'Expand view', exact: true })
+      .getByRole('button', { name: 'Full screen', exact: true })
       .click();
     await expectControlReachable(
-      page.getByRole('button', { name: 'Restore view' }),
+      page.getByRole('button', { name: 'Close full screen' }),
     );
     await expectControlReachable(input);
     await expectDocumentContained(page);

@@ -7,7 +7,7 @@ interface ChatTranscriptProps {
   messages: ChatMessage[];
   hasMore: boolean;
   sentMessageId: number | null;
-  viewportRef?: RefObject<HTMLDivElement | null>;
+  viewportRef?: RefObject<HTMLElement | null>;
 }
 export function ChatTranscript({
   messages,
