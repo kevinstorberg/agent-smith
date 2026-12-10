@@ -14,12 +14,18 @@ from mcp.types import ToolAnnotations
 from services.mcp_contracts import ContractMCP
 from services.news_feed.contracts import AgentPostUpdate, ReadFeed
 from services.news_feed.service import post_agent_update, read_feed
+from services.feed_pagination import FEED_PAGE_SIZE
 
 
 def news_feed_read(
-    before_id: int | None = None, after_id: int | None = None, limit: int = 20
+    before_id: int | None = None,
+    after_id: int | None = None,
+    limit: int = FEED_PAGE_SIZE,
 ) -> dict[str, Any]:
     """Read the shared, continuous News Feed.
+
+    Each call returns one page of at most 20 updates; use a smaller limit to
+    reduce context. Never automatically collect the entire feed into one result.
 
     Omit cursors for the newest updates, newest first. Use before_id for older
     history, or after_id for unseen updates in oldest-first order; never combine

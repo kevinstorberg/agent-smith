@@ -14,6 +14,7 @@ from pydantic import (
 )
 
 from scripts.shared.agents import POSTING_AGENTS
+from services.feed_pagination import FEED_PAGE_SIZE
 
 MAX_BODY_LENGTH = 8_000
 MAX_LABEL_LENGTH = 200
@@ -45,7 +46,7 @@ class Contract(BaseModel):
 class ReadFeed(Contract):
     before_id: Annotated[int, Field(gt=0)] | None = None
     after_id: Annotated[int, Field(ge=0)] | None = None
-    limit: Annotated[int, Field(ge=1, le=100)] = 20
+    limit: Annotated[int, Field(ge=1, le=FEED_PAGE_SIZE)] = FEED_PAGE_SIZE
 
     @model_validator(mode="after")
     def one_direction(self) -> Self:

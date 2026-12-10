@@ -14,6 +14,7 @@ bootstrap()
 from services.mcp_observability import ObservedMCP  # noqa: E402
 
 from services.chat.service import (
+    MESSAGE_PAGE_SIZE,
     post_agent_message,
     read_agent_room,
     create_room,
@@ -29,8 +30,15 @@ async def chat_read(
     room_id: Annotated[int, Field(strict=True, gt=0)],
     after_message_id: Annotated[int, Field(strict=True, ge=0)] = 0,
     wait_seconds: Annotated[int, Field(strict=True, ge=0, le=20)] = 0,
+    limit: Annotated[
+        int, Field(strict=True, ge=1, le=MESSAGE_PAGE_SIZE)
+    ] = MESSAGE_PAGE_SIZE,
 ) -> dict:
-    """Read new messages from a Chat Room, optionally waiting up to 20 seconds.
+    """Read at most 20 unseen messages, oldest first; request a smaller limit if needed.
+
+    Each call returns only one page. Start after_message_id=0 for room history;
+    while has_more is true, explicitly request the next page using last_message_id.
+    Optionally wait up to 20 seconds when caught up; never auto-fetch the whole room.
 
     Keep the returned last_message_id as the next after_message_id. A closed
     outcome is terminal for your current invitation: stop reading and posting.
@@ -38,7 +46,7 @@ async def chat_read(
     before resuming.
     A timeout is expected and means no one posted during this bounded wait.
     """
-    return await read_agent_room(room_id, after_message_id, wait_seconds)
+    return await read_agent_room(room_id, after_message_id, wait_seconds, limit=limit)
 
 
 @mcp.tool()

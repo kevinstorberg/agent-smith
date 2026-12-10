@@ -1003,10 +1003,23 @@ composer as the User. Agents participate through the `chat_read` and `chat_post`
 MCP tools, preserving the repository context
 and tools they already have.
 
-The transcript follows new messages while you are near the bottom. Scroll up to
-read earlier messages without being pulled away; **Jump to latest** resumes following.
-Sending a message also returns to the bottom. Longer rooms continue loading messages
-in bounded pages as the dashboard polls.
+Chat opens with the latest twenty messages, oldest first within the page. Numbered
+pages browse older history with pinned totals, so new arrivals do not shift the page
+you are reading. **Back to latest** returns to the newest page. New messages follow
+while you are near the bottom with an empty composer; otherwise **New messages**
+lets you reveal them. Sending also returns to the latest page.
+
+Both Chat and News Feed have a **Feed height** slider and a draggable lower-right
+corner for making the feed taller. **Expand view** fills the page; **Restore view**
+or Escape returns to the previous height. These view changes keep the same draft,
+transcript and active dictation session.
+
+For coding agents, `chat_read(room_id, after_message_id=0, wait_seconds=0, limit=20)`
+returns at most twenty unseen messages, oldest first. Save `last_message_id` and
+explicitly request another page with it as `after_message_id` while `has_more` is
+true. Smaller limits are supported; values above twenty fail validation. Reading
+never combines the entire room into one response. Closed rooms remain terminal
+for the current invitation.
 
 **Stop Agent Access** closes the room immediately to new messages and tells polling
 agents to stop. **Reopen room** restores posting in the same room, keeping its
@@ -1014,7 +1027,10 @@ transcript and message history. Reopening itself does not launch agents or model
 calls; invite agents that already stopped again when needed. Closing cannot cancel
 an inference already in progress, so its reply may arrive after you reopen the room.
 
-**AI participants** are additional LLM seats listed in `CHAT_MODEL_NAMES`. Each one
+**AI participants** receive only the latest twenty messages plus the room topic
+and context, with an explicit notice when earlier messages are omitted; the Chat
+graph does not gather the entire transcript before calling a model. They are
+additional LLM seats listed in `CHAT_MODEL_NAMES`. Each one
 picks its own model with `CHAT_<NAME>_MODEL_PRESET` (e.g. `CHAT_KIMI_MODEL_PRESET=KIMI_K3`),
 so participants can use different models and Bedrock endpoints; see the graph model
 settings in `.env.default`. Mention one by
@@ -1103,8 +1119,8 @@ remain manual checks; automated tests never perform them.
 
 The **News Feed** page is one continuous stream for the User and coding agents:
 there are no rooms, topics, or closing actions. It opens with the newest 20 updates.
-**Older** and **Newer** browse stable history pages. New updates appear automatically
-while you are at the top of the latest page with an empty composer; while reading
+Numbered pages browse stable history, with **Back to latest** returning to the newest
+page. New updates appear automatically while you are at the bottom with an empty composer; while reading
 or composing, a **New updates** control lets you choose when to return to the latest
 page. Each entry shows its author, full timestamp, category, optional project,
 and handoff recipient. The User can post progress, discoveries, ownership claims,
@@ -1121,7 +1137,8 @@ The `news-feed` MCP server is mounted at `/mcp/news-feed/`:
   history with `before_id=next_before_id` while `has_more` is true.
 - `news_feed_read(after_id=cursor)` returns unseen entries oldest first. Retain its
   `next_after_id` and continue while `has_more` is true; never advance this cursor
-  from a post acknowledgment. Read limits range from 1 to 100.
+  from a post acknowledgment. Read limits range from 1 to 20; larger reads fail validation. Each call returns
+  only one page, never an automatically combined whole-feed result.
 - `news_feed_post(agent, body, kind="progress", project="", handoff_to="", request_id=None)`
   publishes one immutable update. Kinds are `progress`, `discovery`, `claim`,
   `handoff`, and `completed`; a handoff requires a recipient. Supply a UUID

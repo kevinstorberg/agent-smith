@@ -20,6 +20,7 @@ from services.chat.service import (
     create_room,
     delete_room,
     get_room,
+    get_message_page,
     list_rooms,
     post_user_message,
     reopen_room,
@@ -27,6 +28,7 @@ from services.chat.service import (
     update_room,
 )
 from services.api.models.shared.listing import sort_pattern
+from services.feed_pagination import FEED_PAGE_SIZE
 
 log = logging.getLogger("graphs.chat")
 
@@ -80,6 +82,18 @@ def config():
 @router.get("/{room_id}")
 def get_one(room_id: int, after_message_id: int = Query(0, ge=0)):
     return _call(get_room, room_id, after_message_id)
+
+
+@router.get("/{room_id}/messages")
+def messages(
+    room_id: int,
+    before_id: int | None = Query(None, gt=0),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(FEED_PAGE_SIZE, ge=1, le=FEED_PAGE_SIZE),
+):
+    return _call(
+        get_message_page, room_id, before_id=before_id, offset=offset, limit=limit
+    )
 
 
 @router.patch("/{room_id}")

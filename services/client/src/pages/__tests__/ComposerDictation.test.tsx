@@ -1,3 +1,4 @@
+import { messagePage } from '../../test-utils/chatPage';
 import {
   act,
   cleanup,
@@ -9,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   api,
   type ChatMessage,
+  type ChatMessagePage,
   type ChatRoom,
   type NewsFeedUpdate,
 } from '../../api';
@@ -24,7 +26,7 @@ vi.mock('../../api', () => ({
   api: {
     chat: {
       list: vi.fn(),
-      get: vi.fn(),
+      page: vi.fn(),
       config: vi.fn(),
       postMessage: vi.fn(),
       stop: vi.fn(),
@@ -75,18 +77,20 @@ function finish(text: string) {
 
 beforeEach(() => {
   document.cookie = 'agent-smith.ui.v1=; Path=/; Max-Age=0';
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   installSpeechRecognition();
   vi.mocked(api.chat.list).mockResolvedValue({
     items: [room, other],
     total: 2,
   });
-  vi.mocked(api.chat.get).mockImplementation(async (id) => ({
-    room: id === 1 ? room : other,
-    messages: [],
-    last_message_id: 0,
-    has_more: false,
-  }));
+  vi.mocked(api.chat.page).mockImplementation(async (id) =>
+    messagePage({
+      room: id === 1 ? room : other,
+      messages: [],
+      last_message_id: 0,
+      has_more: false,
+    }),
+  );
   vi.mocked(api.chat.config).mockResolvedValue({ participants: [] });
   vi.mocked(api.chat.reopen).mockResolvedValue(room);
   vi.mocked(api.chat.postMessage).mockImplementation(async (id, body) =>
@@ -121,51 +125,53 @@ describe('composer dictation', () => {
     };
     const first = chatMessage(1, 'First message');
     const second = chatMessage(2, 'Arrived while reopening');
-    let finishRead!: (value: {
-      room: typeof closed;
-      messages: ChatMessage[];
-      last_message_id: number;
-      has_more: boolean;
-    }) => void;
+    let finishRead!: (value: ChatMessagePage) => void;
     let finishReopen!: (value: typeof room) => void;
-    vi.mocked(api.chat.get)
-      .mockResolvedValueOnce({
-        room: closed,
-        messages: [first],
-        last_message_id: 1,
-        has_more: false,
-      })
+    vi.mocked(api.chat.page)
+      .mockResolvedValueOnce(
+        messagePage({
+          room: closed,
+          messages: [first],
+          last_message_id: 1,
+          has_more: false,
+        }),
+      )
       .mockReturnValueOnce(
         new Promise((resolve) => {
           finishRead = resolve;
         }),
       )
-      .mockResolvedValue({
-        room,
-        messages: [second],
-        last_message_id: 2,
-        has_more: false,
-      });
+      .mockResolvedValue(
+        messagePage({
+          room,
+          messages: [second],
+          last_message_id: 2,
+          has_more: false,
+        }),
+      );
     vi.mocked(api.chat.reopen).mockReturnValueOnce(
       new Promise((resolve) => {
         finishReopen = resolve;
       }),
     );
     renderWithProviders(<ChatPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Reopen room' }));
+    const reopen = await screen.findByRole('button', { name: 'Reopen room' });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2_000);
     });
-    expect(api.chat.get).toHaveBeenLastCalledWith(room.id, 1);
+    fireEvent.click(reopen);
+    expect(api.chat.page).toHaveBeenLastCalledWith(room.id, {});
     await act(async () => finishReopen(room));
     expect(screen.getByRole('textbox', { name: 'Message' })).toBeEnabled();
     await act(async () =>
-      finishRead({
-        room: closed,
-        messages: [second],
-        last_message_id: 2,
-        has_more: false,
-      }),
+      finishRead(
+        messagePage({
+          room: closed,
+          messages: [second],
+          last_message_id: 2,
+          has_more: false,
+        }),
+      ),
     );
     expect(
       screen.queryByRole('button', { name: 'Reopen room' }),
@@ -174,18 +180,20 @@ describe('composer dictation', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2_000);
     });
-    expect(api.chat.get).toHaveBeenLastCalledWith(room.id, 1);
+    expect(api.chat.page).toHaveBeenLastCalledWith(room.id, {});
     expect(screen.getByText(second.body)).toBeVisible();
   });
   it('reopens the same room with its history and draft, then permits dictation and posting', async () => {
     let current: ChatRoom = room;
     const history = chatMessage(1, 'Earlier history');
-    vi.mocked(api.chat.get).mockImplementation(async () => ({
-      room: current,
-      messages: [history],
-      last_message_id: 1,
-      has_more: false,
-    }));
+    vi.mocked(api.chat.page).mockImplementation(async () =>
+      messagePage({
+        room: current,
+        messages: [history],
+        last_message_id: 1,
+        has_more: false,
+      }),
+    );
     vi.mocked(api.chat.stop).mockImplementation(async () => {
       current = { ...current, state: 'closed', closed_at: room.created_at };
       return current;
@@ -231,12 +239,14 @@ describe('composer dictation', () => {
       state: 'closed' as const,
       closed_at: room.created_at,
     };
-    vi.mocked(api.chat.get).mockResolvedValue({
-      room: closed,
-      messages: [chatMessage(1, 'Retained history')],
-      last_message_id: 1,
-      has_more: false,
-    });
+    vi.mocked(api.chat.page).mockResolvedValue(
+      messagePage({
+        room: closed,
+        messages: [chatMessage(1, 'Retained history')],
+        last_message_id: 1,
+        has_more: false,
+      }),
+    );
     vi.mocked(api.chat.reopen)
       .mockRejectedValueOnce(new Error('Reopen interrupted'))
       .mockResolvedValueOnce(room);
@@ -262,12 +272,14 @@ describe('composer dictation', () => {
       state: 'closed' as const,
       closed_at: room.created_at,
     };
-    vi.mocked(api.chat.get).mockImplementation(async (id) => ({
-      room: id === 1 ? closed : other,
-      messages: [],
-      last_message_id: 0,
-      has_more: false,
-    }));
+    vi.mocked(api.chat.page).mockImplementation(async (id) =>
+      messagePage({
+        room: id === 1 ? closed : other,
+        messages: [],
+        last_message_id: 0,
+        has_more: false,
+      }),
+    );
     let finish!: (value: typeof room) => void;
     vi.mocked(api.chat.reopen).mockReturnValueOnce(
       new Promise((resolve) => {

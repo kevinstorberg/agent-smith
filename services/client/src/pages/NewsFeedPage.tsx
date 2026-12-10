@@ -1,3 +1,4 @@
+import { FeedPanel } from '../components/FeedPanel';
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -163,7 +164,7 @@ export function NewsFeedPage() {
         </button>
       </FilterBar>
 
-      <section className="chat-room news-feed-panel">
+      <FeedPanel label="News Feed" className="news-feed-panel">
         <div className="news-feed-status">
           <span role="status">
             {filterPending
@@ -399,7 +400,7 @@ export function NewsFeedPage() {
           )}
           {published && <p role="status">Update published.</p>}
         </form>
-      </section>
+      </FeedPanel>
     </div>
   );
 }

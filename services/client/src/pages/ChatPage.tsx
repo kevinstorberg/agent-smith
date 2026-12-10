@@ -1,3 +1,4 @@
+import { FeedPanel } from '../components/FeedPanel';
 import {
   useCallback,
   useEffect,
@@ -5,22 +6,19 @@ import {
   useState,
   type FormEvent,
 } from 'react';
-import {
-  api,
-  type ChatMessage,
-  type ChatRoom,
-  type ChatRoomDetail,
-} from '../api';
+import { api, type ChatRoom, type ChatMessagePage } from '../api';
 import { ChatTranscript } from '../components/ChatTranscript';
 import { DictationButton } from '../components/DictationButton';
 import { DictationSubmit } from '../components/DictationSubmit';
 import { useDictationComposer } from '../hooks/useDictationComposer';
+import { usePagedFeed, type FeedPageQuery } from '../hooks/usePagedFeed';
 import { usePageLifetime } from '../hooks/usePageLifetime';
 import { withSubmissionLock } from '../utils/submissionLock';
 import { CopyButton } from '../components/CopyButton';
 import { useNotification } from '../context/useNotification';
 import { usePolling } from '../hooks/usePolling';
 import { usePagination } from '../hooks/usePagination';
+import './newsFeed.css';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { FilterBar } from '../components/FilterBar';
 import { Pagination } from '../components/Pagination';
@@ -28,6 +26,7 @@ import {
   CHAT_SORT_OPTIONS,
   CHAT_STATUSES,
   COMPOSER_MAX_LENGTH,
+  FEED_PAGE_SIZE,
 } from '../constants';
 import { useViewPreferences } from '../hooks/useViewPreferences';
 import { parseViewField } from '../utils/viewPreferences';
@@ -36,27 +35,10 @@ const CHAT_POLL_INTERVAL_MS = 2_000;
 
 interface RoomSession {
   roomId: number;
-  cursor: number;
-  inFlight: boolean;
-  stateVersion: number;
 }
 
 function invitePrompt(roomId: number): string {
   return `Join Agent Smith chat room ${roomId} using the chat MCP tools. Collaborate until the room closes.`;
-}
-
-function mergeMessages(
-  detail: ChatRoomDetail,
-  incoming: ChatMessage[],
-): ChatRoomDetail {
-  const byId = new Map(detail.messages.map((message) => [message.id, message]));
-  for (const message of incoming) byId.set(message.id, message);
-  const messages = [...byId.values()].sort((left, right) => left.id - right.id);
-  return {
-    ...detail,
-    messages,
-    last_message_id: messages.at(-1)?.id ?? detail.last_message_id,
-  };
 }
 
 export function ChatPage() {
@@ -78,7 +60,6 @@ export function ChatPage() {
   );
   const { items: rooms, setItems: setRooms, refresh } = list;
   const [selectedRoomId, setSelectedRoomId] = useState<number | null>(null);
-  const [detail, setDetail] = useState<ChatRoomDetail | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [topic, setTopic] = useState('');
   const [context, setContext] = useState('');
@@ -109,6 +90,51 @@ export function ChatPage() {
     latestRoomsRefresh.current = refresh;
   }, [refresh]);
   const { notify } = useNotification();
+  const pane = useRef<HTMLDivElement>(null);
+  const readMessages = useCallback(
+    (query: FeedPageQuery) => {
+      if (selectedRoomId === null)
+        throw new Error('Select a room before reading messages.');
+      return api.chat.page(selectedRoomId, query).then((result) => {
+        if (
+          result.room?.id !== selectedRoomId ||
+          !Array.isArray(result.items) ||
+          result.items.some((item) => item.room_id !== selectedRoomId)
+        ) {
+          throw new Error(
+            'Chat returned messages for a different room. Retry to load messages.',
+          );
+        }
+        return result;
+      });
+    },
+    [selectedRoomId],
+  );
+  const feed = usePagedFeed<ChatMessagePage>({
+    mergeMetadata: (displayed, latest) => ({ ...displayed, room: latest.room }),
+    scope: String(selectedRoomId),
+    read: readMessages,
+    intervalMs: CHAT_POLL_INTERVAL_MS,
+    enabled: selectedRoomId !== null,
+    followLatest: () => {
+      const element = pane.current;
+      return (
+        !draft.trim() &&
+        !dictating &&
+        (!element ||
+          element.scrollHeight - element.scrollTop - element.clientHeight <= 80)
+      );
+    },
+  });
+  const page = feed.page?.room.id === selectedRoomId ? feed.page : null;
+  const detail = page
+    ? { room: page.room, messages: [...page.items].reverse() }
+    : null;
+  function updateRoom(room: ChatRoom) {
+    feed.mapPages((current) =>
+      current.room.id === room.id ? { ...current, room } : current,
+    );
+  }
 
   useEffect(() => {
     api.chat
@@ -124,80 +150,18 @@ export function ChatPage() {
       setSelectedRoomId((current) => current ?? rooms[0]?.id ?? null);
   }, [list.loading, list.error, rooms]);
 
-  const loadSelectedRoom = useCallback(
-    async (showError = true) => {
-      const session = roomSession.current;
-      if (!session || session.roomId !== selectedRoomId || session.inFlight)
-        return;
-      session.inFlight = true;
-      const stateVersion = session.stateVersion;
-      try {
-        const result = await api.chat.get(session.roomId, session.cursor);
-        if (
-          roomSession.current !== session ||
-          session.stateVersion !== stateVersion
-        )
-          return;
-        if (
-          result.room.id !== session.roomId ||
-          !Number.isSafeInteger(result.last_message_id) ||
-          result.last_message_id < session.cursor ||
-          (result.has_more && result.last_message_id === session.cursor)
-        ) {
-          throw new Error(
-            'Chat returned an invalid message cursor. Refresh the room to try again.',
-          );
-        }
-        session.cursor = result.last_message_id;
-        setDetail((current) =>
-          mergeMessages(
-            result,
-            current?.room.id === session.roomId ? current.messages : [],
-          ),
-        );
-      } catch (error) {
-        if (
-          roomSession.current === session &&
-          session.stateVersion === stateVersion &&
-          showError
-        ) {
-          notify(
-            error instanceof Error ? error.message : String(error),
-            'error',
-          );
-        }
-      } finally {
-        session.inFlight = false;
-      }
-    },
-    [notify, selectedRoomId],
-  );
-
   useEffect(() => {
-    const session =
-      selectedRoomId === null
-        ? null
-        : {
-            roomId: selectedRoomId,
-            cursor: 0,
-            inFlight: false,
-            stateVersion: 0,
-          };
+    const session = selectedRoomId === null ? null : { roomId: selectedRoomId };
     roomSession.current = session;
-    setDetail(null);
     setEditing(false);
-    loadSelectedRoom();
     return () => {
       if (roomSession.current === session) roomSession.current = null;
     };
-  }, [loadSelectedRoom, selectedRoomId]);
+  }, [selectedRoomId]);
 
   usePolling(
     async () => {
-      await Promise.all([
-        refresh({ showLoading: false }),
-        loadSelectedRoom(false),
-      ]);
+      await refresh({ showLoading: false });
     },
     { intervalMs: CHAT_POLL_INTERVAL_MS },
   );
@@ -209,7 +173,6 @@ export function ChatPage() {
     try {
       const room = await api.chat.create({ topic, context });
       setSelectedRoomId(room.id);
-      setDetail({ room, messages: [], last_message_id: 0, has_more: false });
       setTopic('');
       setContext('');
       setShowCreate(false);
@@ -239,14 +202,12 @@ export function ChatPage() {
         setSaving(true);
         const message = await api.chat.postMessage(roomId, body);
         if (roomSession.current !== session) return;
-        setDetail((current) =>
-          current?.room.id === roomId
-            ? mergeMessages(current, [message])
-            : current,
-        );
         setLastSent({ roomId, messageId: message.id });
         setDraft((current) => (current === body ? '' : current));
-        await latestRoomsRefresh.current({ showLoading: false });
+        await Promise.all([
+          feed.refreshAfterPost(),
+          latestRoomsRefresh.current({ showLoading: false }),
+        ]);
       } catch (error) {
         if (roomSession.current === session)
           notify(
@@ -270,6 +231,7 @@ export function ChatPage() {
     event.preventDefault();
     if (!detail || !editTopic.trim()) return;
     const session = roomSession.current;
+    feed.pauseReads(true);
     setSaving(true);
     try {
       const room = await api.chat.update(detail.room.id, {
@@ -277,15 +239,14 @@ export function ChatPage() {
         context: editContext,
       });
       if (roomSession.current !== session) return;
-      setDetail((current) =>
-        current?.room.id === room.id ? { ...current, room } : current,
-      );
+      updateRoom(room);
       setEditing(false);
       await latestRoomsRefresh.current({ showLoading: false });
     } catch (error) {
       if (roomSession.current === session)
         notify(error instanceof Error ? error.message : String(error), 'error');
     } finally {
+      if (roomSession.current === session) feed.pauseReads(false);
       setSaving(false);
     }
   }
@@ -310,7 +271,6 @@ export function ChatPage() {
         setSelectedRoomId(
           rooms.find((existing) => existing.id !== roomId)?.id ?? null,
         );
-        setDetail(null);
       }
       notify('Room deleted', 'success');
       await latestRoomsRefresh.current({ showLoading: false });
@@ -337,15 +297,13 @@ export function ChatPage() {
       return;
     const roomId = detail.room.id;
     await withSubmissionLock(changingRoomState, async () => {
-      session.stateVersion += 1;
+      feed.pauseReads(true);
       setSaving(true);
       try {
         const operation = state === 'open' ? api.chat.reopen : api.chat.stop;
         const room = await operation(roomId);
         if (roomSession.current !== session) return;
-        setDetail((current) =>
-          current?.room.id === room.id ? { ...current, room } : current,
-        );
+        updateRoom(room);
         notify(
           state === 'open' ? 'Room reopened' : 'Agent access stopped',
           'success',
@@ -358,7 +316,7 @@ export function ChatPage() {
             'error',
           );
       } finally {
-        session.stateVersion += 1;
+        if (roomSession.current === session) feed.pauseReads(false);
         if (isMounted()) setSaving(false);
       }
     });
@@ -518,10 +476,24 @@ export function ChatPage() {
           )}
         </aside>
 
-        <section className="chat-room" aria-live="polite">
-          {!detail && selectedRoomId !== null && (
-            <div className="loading">Loading room...</div>
-          )}
+        <FeedPanel label="Chat feed">
+          {!detail &&
+            selectedRoomId !== null &&
+            (feed.refreshError ? (
+              <div role="alert" className="news-feed-error">
+                {feed.refreshError}
+                <button
+                  className="btn"
+                  onClick={() => {
+                    void feed.retry();
+                  }}
+                >
+                  Retry messages
+                </button>
+              </div>
+            ) : (
+              <div className="loading">Loading room...</div>
+            ))}
           {!detail && selectedRoomId === null && (
             <div className="chat-empty">
               Create a room to start a group conversation.
@@ -637,10 +609,56 @@ export function ChatPage() {
                 </div>
               )}
 
+              <div
+                className="news-feed-toolbar"
+                role="group"
+                aria-label="Chat message pagination"
+              >
+                {page && (
+                  <Pagination
+                    ariaLabel="Chat message pages"
+                    total={page.total}
+                    limit={FEED_PAGE_SIZE}
+                    offset={(feed.pageNumber - 1) * FEED_PAGE_SIZE}
+                    disabled={feed.navigating || saving}
+                    onPageChange={(offset) => {
+                      void feed.goToPage(offset);
+                    }}
+                  />
+                )}
+                {(feed.hasNew || feed.browsingHistory) && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={saving}
+                    onClick={() => {
+                      void feed.backToLatest();
+                    }}
+                  >
+                    {feed.browsingHistory ? 'Back to latest' : 'New messages'}
+                  </button>
+                )}
+              </div>
+              {(feed.refreshError || feed.historyError) && (
+                <div role="alert" className="news-feed-error">
+                  <span>{feed.historyError ?? feed.refreshError}</span>
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      void (feed.historyError
+                        ? feed.retryHistory()
+                        : feed.retry());
+                    }}
+                  >
+                    Retry messages
+                  </button>
+                </div>
+              )}
               <ChatTranscript
-                key={detail.room.id}
+                key={`${detail.room.id}:${feed.pageNumber}:${page?.next_after_id}`}
                 messages={detail.messages}
-                hasMore={detail.has_more}
+                hasMore={false}
+                viewportRef={pane}
                 sentMessageId={
                   lastSent?.roomId === detail.room.id
                     ? lastSent.messageId
@@ -693,7 +711,7 @@ export function ChatPage() {
               </form>
             </>
           )}
-        </section>
+        </FeedPanel>
       </div>
     </div>
   );
