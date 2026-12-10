@@ -57,6 +57,17 @@ def test_bad_secrets_and_input_never_start_a_run(client):
     assert store.snapshot(conversation)["turn"] is None
 
 
+@pytest.mark.parametrize(
+    "query", ["limit=0", "limit=21", "before_id=0", "before_id=-1"]
+)
+def test_history_rejects_unbounded_or_invalid_page_parameters(client, query):
+    conversation = store.create()["id"]
+    assert (
+        client.get(f"/api/assistant/conversations/{conversation}?{query}").status_code
+        == 422
+    )
+
+
 @pytest.mark.asyncio
 async def test_confirmation_expiry_cancel_and_completed_receipt_cannot_be_replayed():
     gateway = await NativeGateway().discover()

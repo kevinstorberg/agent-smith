@@ -146,6 +146,7 @@ def test_shipped_assistant_serializes_fast_model_and_tools_without_network(model
     assert seen[0]["stream"] is True
     assert {tool["function"]["name"] for tool in seen[0]["tools"]} == {
         "search_mcp_tools",
+        "get_mcp_tool",
         "call_mcp_tool",
     }
 
