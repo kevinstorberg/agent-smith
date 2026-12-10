@@ -308,6 +308,8 @@ class Gateway:
         return self
 
     def search(self, query):
+        if not isinstance(query, str) or len(query) > 500:
+            raise ValueError("Use a tool search string within 500 characters.")
         words = _search_words(query)
         if not words:
             raise ValueError("Search for a tool name or capability.")
@@ -339,7 +341,7 @@ class Gateway:
         }
 
     def describe(self, key):
-        if key not in self.tools:
+        if not isinstance(key, str) or key not in self.tools:
             raise ValueError("Unknown or changed tool; search again.")
         result = self.tools[key].view()
         if len(json.dumps(result, ensure_ascii=False).encode("utf-8")) > 20000:
@@ -349,7 +351,7 @@ class Gateway:
         return result
 
     def prepare(self, key, arguments, request_id):
-        if key not in self.tools:
+        if not isinstance(key, str) or key not in self.tools:
             raise ValueError("Unknown or changed tool; search again.")
         tool = self.tools[key]
         if not isinstance(arguments, dict) or len(json.dumps(arguments)) > 40000:

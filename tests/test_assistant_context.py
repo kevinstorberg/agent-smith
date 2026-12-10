@@ -203,3 +203,18 @@ def test_selected_schema_survives_the_model_window_whole_above_preview_limit():
     prompt = model_context(messages, "system", [])
     assert prompt[-1].content == content
     assert json.loads(prompt[-1].content) == schema
+
+
+@pytest.mark.parametrize(
+    "value",
+    [None, 4, {}, [], "x" * 501],
+    ids=["null", "number", "object", "array", "oversized"],
+)
+def test_malformed_discovery_arguments_return_recoverable_validation_errors(value):
+    gateway = Gateway()
+    with pytest.raises(ValueError):
+        gateway.search(value)
+    with pytest.raises(ValueError):
+        gateway.describe(value)
+    with pytest.raises(ValueError):
+        gateway.prepare(value, {}, "fixture")
