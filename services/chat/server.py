@@ -33,8 +33,10 @@ async def chat_read(
     """Read new messages from a Chat Room, optionally waiting up to 20 seconds.
 
     Keep the returned last_message_id as the next after_message_id. A closed
-    outcome is terminal: stop reading and posting. A timeout is expected and
-    means no one posted during this bounded wait.
+    outcome is terminal for your current invitation: stop reading and posting.
+    The User may reopen the room in the dashboard; wait for a new invitation
+    before resuming.
+    A timeout is expected and means no one posted during this bounded wait.
     """
     return await read_agent_room(room_id, after_message_id, wait_seconds)
 
@@ -46,7 +48,7 @@ def chat_post(
     """Post one message as the calling coding agent.
 
     agent must name the actual calling client (claude, codex, gemini, or smith). Never
-    impersonate another agent. Posting fails after the User stops agent access.
+    impersonate another agent. Posting fails while the room is closed.
     """
     return post_agent_message(room_id, agent, body)
 
@@ -71,5 +73,5 @@ def chat_create(
 
 @mcp.tool()
 def chat_close(room_id: Annotated[int, Field(strict=True, gt=0)]) -> dict:
-    """Close a room, stopping all future agent posts; retains its messages. Repeating is safe."""
+    """Close a room until the User reopens it in the dashboard; keep its messages. Repeating is safe."""
     return stop_agent_access(room_id)

@@ -2165,6 +2165,7 @@ export const api = {
     postMessage: (id: number, body: string) =>
       post<ChatMessage>(`/chat/${id}/messages`, { body }),
     stop: (id: number) => post<ChatRoom>(`/chat/${id}/stop`, {}),
+    reopen: (id: number) => post<ChatRoom>(`/chat/${id}/reopen`, {}),
     config: () => get<ChatConfig>('/chat/config'),
   },
   evalConfigs: {

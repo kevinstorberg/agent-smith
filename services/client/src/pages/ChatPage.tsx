@@ -91,6 +91,7 @@ export function ChatPage() {
     snapshotAndStop,
   } = useDictationComposer(draft);
   const sending = useRef(false);
+  const changingRoomState = useRef(false);
   const isMounted = usePageLifetime();
   const [saving, setSaving] = useState(false);
   const [aiParticipants, setAiParticipants] = useState<string[]>([]);
@@ -305,26 +306,45 @@ export function ChatPage() {
     }
   }
 
-  async function stopAgentAccess() {
-    if (!detail || detail.room.state === 'closed') return;
-    if (!confirm('Stop agent access to this room? This cannot be undone.'))
+  async function changeRoomState(state: ChatRoom['state']) {
+    if (!detail || detail.room.state === state || saving) return;
+    if (
+      state === 'closed' &&
+      !confirm('Close this room? You can reopen it later.')
+    )
       return;
     const session = roomSession.current;
-    setSaving(true);
-    try {
-      const room = await api.chat.stop(detail.room.id);
-      if (roomSession.current !== session) return;
-      setDetail((current) =>
-        current?.room.id === room.id ? { ...current, room } : current,
-      );
-      notify('Agent access stopped', 'success');
-      await latestRoomsRefresh.current({ showLoading: false });
-    } catch (error) {
-      if (roomSession.current === session)
-        notify(error instanceof Error ? error.message : String(error), 'error');
-    } finally {
-      setSaving(false);
-    }
+    if (
+      !session ||
+      session.roomId !== detail.room.id ||
+      selectedRoomId !== detail.room.id
+    )
+      return;
+    const roomId = detail.room.id;
+    await withSubmissionLock(changingRoomState, async () => {
+      setSaving(true);
+      try {
+        const operation = state === 'open' ? api.chat.reopen : api.chat.stop;
+        const room = await operation(roomId);
+        if (roomSession.current !== session) return;
+        setDetail((current) =>
+          current?.room.id === room.id ? { ...current, room } : current,
+        );
+        notify(
+          state === 'open' ? 'Room reopened' : 'Agent access stopped',
+          'success',
+        );
+        await latestRoomsRefresh.current({ showLoading: false });
+      } catch (error) {
+        if (roomSession.current === session)
+          notify(
+            error instanceof Error ? error.message : String(error),
+            'error',
+          );
+      } finally {
+        if (isMounted()) setSaving(false);
+      }
+    });
   }
 
   return (
@@ -524,14 +544,30 @@ export function ChatPage() {
                   <button
                     className="btn btn-danger"
                     disabled={saving || detail.room.state === 'closed'}
-                    onClick={stopAgentAccess}
+                    onClick={() => void changeRoomState('closed')}
                   >
                     {detail.room.state === 'closed'
                       ? 'Agent Access Stopped'
                       : 'Stop Agent Access'}
                   </button>
+                  {detail.room.state === 'closed' && (
+                    <button
+                      className="btn btn-primary"
+                      disabled={saving}
+                      onClick={() => void changeRoomState('open')}
+                    >
+                      Reopen room
+                    </button>
+                  )}
                 </div>
               </header>
+
+              {detail.room.state === 'closed' && (
+                <p className="text-muted-sm" style={{ margin: '0 16px 8px' }}>
+                  Reopening restores posting access; replies already in progress
+                  may arrive.
+                </p>
+              )}
 
               {editing && (
                 <form className="card chat-create" onSubmit={saveRoomEdit}>

@@ -262,26 +262,36 @@ def post_graph_message(room_id: int, author: str, body: str) -> dict[str, Any]:
     return _post_message(room_id, participant.name, body)
 
 
-def stop_agent_access(room_id: int) -> dict[str, Any]:
+def _set_room_closed(room_id: int, *, closed: bool) -> dict[str, Any]:
     _positive_id(room_id, "room_id")
     with get_connection() as conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute(
                 """
                 UPDATE chat_rooms
-                SET closed_at = COALESCE(closed_at, now()),
-                    updated_at = CASE WHEN closed_at IS NULL THEN now() ELSE updated_at END
+                SET closed_at = CASE WHEN %s THEN COALESCE(closed_at, now()) ELSE NULL END,
+                    updated_at = CASE WHEN (closed_at IS NOT NULL) != %s THEN now() ELSE updated_at END
                 WHERE id = %s
                 RETURNING *
                 """,
-                (room_id,),
+                (closed, closed, room_id),
             )
             room = cur.fetchone()
     if not room:
         raise ChatRoomNotFoundError(f"Chat room not found: {room_id}")
     result = _room_view(dict(room))
-    assert result["closed_at"] and result["state"] == "closed", "chat room stop failed"
+    assert result["state"] == ("closed" if closed else "open"), (
+        "chat room state change failed"
+    )
     return result
+
+
+def stop_agent_access(room_id: int) -> dict[str, Any]:
+    return _set_room_closed(room_id, closed=True)
+
+
+def reopen_room(room_id: int) -> dict[str, Any]:
+    return _set_room_closed(room_id, closed=False)
 
 
 def _agent_snapshot(room_id: int, after_message_id: int) -> dict[str, Any]:

@@ -15,6 +15,7 @@ from services.chat.service import (
     post_graph_message,
     post_user_message,
     read_agent_room,
+    reopen_room,
     stop_agent_access,
     update_room,
 )
@@ -36,7 +37,9 @@ def _clean_chat_rooms():
 def test_room_and_cursor_round_trip():
     room = create_room("Pick an indexing strategy", "Prefer the smallest safe change.")
     first = post_user_message(room["id"], "What would you change?")
-    second = post_agent_message(room["id"], "codex", "I would extend the current index.")
+    second = post_agent_message(
+        room["id"], "codex", "I would extend the current index."
+    )
 
     result = get_room(room["id"], after_message_id=first["id"])
 
@@ -57,7 +60,7 @@ def test_list_rooms_reports_total_and_newest_activity_first():
     assert [room["id"] for room in rooms] == [first["id"], second["id"]]
 
 
-def test_stop_is_irreversible_and_rejects_new_messages():
+def test_closed_room_rejects_new_messages():
     room = create_room("Stop semantics")
 
     stopped = stop_agent_access(room["id"])
@@ -70,6 +73,36 @@ def test_stop_is_irreversible_and_rejects_new_messages():
     with pytest.raises(ChatRoomClosedError, match="closed"):
         post_user_message(room["id"], "Neither should this")
     assert get_room(room["id"])["messages"] == []
+
+
+def test_reopen_preserves_history_and_restores_posts_and_cursor_reads():
+    room = create_room("Resume this room", "Keep this context")
+    first = post_user_message(room["id"], "Original message")
+    stop_agent_access(room["id"])
+    assert asyncio.run(read_agent_room(room["id"], first["id"]))["outcome"] == "closed"
+
+    reopened = reopen_room(room["id"])
+    assert reopened["id"] == room["id"]
+    assert reopened["state"] == "open" and reopened["closed_at"] is None
+    assert reopened["topic"] == room["topic"] and reopened["context"] == room["context"]
+    assert get_room(room["id"])["messages"] == [first]
+    assert reopen_room(room["id"]) == reopened
+    second = post_agent_message(room["id"], "codex", "Continuing after reopening")
+    third = post_user_message(room["id"], "We can continue")
+    result = asyncio.run(read_agent_room(room["id"], first["id"]))
+    assert result["outcome"] == "messages"
+    assert result["messages"] == [second, third]
+    assert result["last_message_id"] == third["id"] > first["id"]
+
+
+def test_reopen_is_idempotent_for_an_open_room_and_missing_rooms_stay_missing():
+    room = create_room("Already open")
+    assert reopen_room(room["id"]) == room
+    with pytest.raises(ChatRoomNotFoundError, match="not found"):
+        reopen_room(2_000_000_000)
+    for invalid in (0, -1, True):
+        with pytest.raises(ValueError, match="positive integer"):
+            reopen_room(invalid)
 
 
 def test_agent_read_returns_messages_then_terminal_closed_state():
@@ -175,7 +208,9 @@ def test_delete_room_removes_room_and_transcript():
         get_room(room["id"])
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT COUNT(*) FROM chat_messages WHERE room_id = %s", (room["id"],))
+            cur.execute(
+                "SELECT COUNT(*) FROM chat_messages WHERE room_id = %s", (room["id"],)
+            )
             assert cur.fetchone()[0] == 0
 
 

@@ -6,7 +6,12 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, type ChatMessage, type NewsFeedUpdate } from '../../api';
+import {
+  api,
+  type ChatMessage,
+  type ChatRoom,
+  type NewsFeedUpdate,
+} from '../../api';
 import { renderWithProviders } from '../../test-utils';
 import {
   FakeSpeechRecognition,
@@ -23,6 +28,7 @@ vi.mock('../../api', () => ({
       config: vi.fn(),
       postMessage: vi.fn(),
       stop: vi.fn(),
+      reopen: vi.fn(),
     },
     newsFeed: { read: vi.fn(), post: vi.fn() },
   },
@@ -82,6 +88,7 @@ beforeEach(() => {
     has_more: false,
   }));
   vi.mocked(api.chat.config).mockResolvedValue({ participants: [] });
+  vi.mocked(api.chat.reopen).mockResolvedValue(room);
   vi.mocked(api.chat.postMessage).mockImplementation(async (id, body) =>
     chatMessage(1, body, id),
   );
@@ -105,6 +112,116 @@ afterEach(() => {
 });
 
 describe('composer dictation', () => {
+  it('reopens the same room with its history and draft, then permits dictation and posting', async () => {
+    let current: ChatRoom = room;
+    const history = chatMessage(1, 'Earlier history');
+    vi.mocked(api.chat.get).mockImplementation(async () => ({
+      room: current,
+      messages: [history],
+      last_message_id: 1,
+      has_more: false,
+    }));
+    vi.mocked(api.chat.stop).mockImplementation(async () => {
+      current = { ...current, state: 'closed', closed_at: room.created_at };
+      return current;
+    });
+    vi.mocked(api.chat.reopen).mockImplementation(async () => {
+      current = { ...current, state: 'open', closed_at: null };
+      return current;
+    });
+    vi.mocked(api.chat.postMessage).mockImplementation(async (id, body) =>
+      chatMessage(2, body, id),
+    );
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderWithProviders(<ChatPage />);
+    await screen.findByText('Earlier history');
+    const input = screen.getByRole('textbox', { name: 'Message' });
+    fireEvent.change(input, { target: { value: 'Keep my draft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Stop Agent Access' }));
+    const reopen = await screen.findByRole('button', { name: 'Reopen room' });
+    expect(input).toBeDisabled();
+    expect(input).toHaveValue('Keep my draft');
+    fireEvent.click(reopen);
+    await waitFor(() => expect(input).toBeEnabled());
+    expect(api.chat.reopen).toHaveBeenCalledExactlyOnceWith(room.id);
+    expect(screen.getByText('Earlier history')).toBeVisible();
+    expect(input).toHaveValue('Keep my draft');
+    expect(api.chat.postMessage).not.toHaveBeenCalled();
+    expect(window.confirm).toHaveBeenCalledOnce();
+    start();
+    act(() => engine().result([['and continue', false]]));
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() =>
+      expect(api.chat.postMessage).toHaveBeenCalledExactlyOnceWith(
+        room.id,
+        'Keep my draft and continue',
+      ),
+    );
+    expect(screen.getByText('Earlier history')).toBeVisible();
+  });
+
+  it('keeps a failed reopen retryable without changing history', async () => {
+    const closed = {
+      ...room,
+      state: 'closed' as const,
+      closed_at: room.created_at,
+    };
+    vi.mocked(api.chat.get).mockResolvedValue({
+      room: closed,
+      messages: [chatMessage(1, 'Retained history')],
+      last_message_id: 1,
+      has_more: false,
+    });
+    vi.mocked(api.chat.reopen)
+      .mockRejectedValueOnce(new Error('Reopen interrupted'))
+      .mockResolvedValueOnce(room);
+    renderWithProviders(<ChatPage />);
+    const reopen = await screen.findByRole('button', { name: 'Reopen room' });
+    await act(async () => {
+      fireEvent.click(reopen);
+    });
+    expect(reopen).toBeEnabled();
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeDisabled();
+    expect(screen.getByText('Retained history')).toBeVisible();
+    fireEvent.click(reopen);
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Message' })).toBeEnabled(),
+    );
+    expect(api.chat.reopen).toHaveBeenCalledTimes(2);
+    expect(api.chat.postMessage).not.toHaveBeenCalled();
+  });
+
+  it('ignores a delayed reopen after selecting another room', async () => {
+    const closed = {
+      ...room,
+      state: 'closed' as const,
+      closed_at: room.created_at,
+    };
+    vi.mocked(api.chat.get).mockImplementation(async (id) => ({
+      room: id === 1 ? closed : other,
+      messages: [],
+      last_message_id: 0,
+      has_more: false,
+    }));
+    let finish!: (value: typeof room) => void;
+    vi.mocked(api.chat.reopen).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    renderWithProviders(<ChatPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Reopen room' }));
+    fireEvent.click(screen.getByRole('button', { name: /Second room/ }));
+    await screen.findByRole('heading', { name: 'Second room' });
+    const input = screen.getByRole('textbox', { name: 'Message' });
+    fireEvent.change(input, { target: { value: 'Current room draft' } });
+    await act(async () => finish(room));
+    expect(screen.getByRole('heading', { name: 'Second room' })).toBeVisible();
+    expect(input).toHaveValue('Current room draft');
+    expect(
+      screen.queryByRole('button', { name: 'Reopen room' }),
+    ).not.toBeInTheDocument();
+  });
   it('sends the visible speech once through the guarded form and ignores late speech', async () => {
     let resolve!: (value: ChatMessage) => void;
     vi.mocked(api.chat.postMessage).mockReturnValueOnce(

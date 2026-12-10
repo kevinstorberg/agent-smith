@@ -65,6 +65,56 @@ def test_rest_maps_missing_and_closed_rooms():
     assert closed.value.status_code == 409
 
 
+def test_http_reopen_preserves_transcript_and_only_explicit_posts_add_messages(
+    monkeypatch,
+):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from services.api.routers.chat import router
+
+    def unexpected_dispatch(*_args, **_kwargs):
+        pytest.fail("Reopening must not dispatch an agent/model reply")
+
+    monkeypatch.setattr(
+        "services.api.routers.chat._run_mentioned_reply", unexpected_dispatch
+    )
+    room = create(CreateRoomRequest(topic="Continue here"))
+    original, _ = _post(room["id"], "Before closing")
+    stop(room["id"])
+    app = FastAPI()
+    app.include_router(router, prefix="/chat")
+    with TestClient(app) as client:
+        response = client.post(f"/chat/{room['id']}/reopen")
+        assert response.status_code == 200
+        reopened = response.json()
+        assert reopened["id"] == room["id"] and reopened["state"] == "open"
+        assert reopened["closed_at"] is None
+        assert client.get(f"/chat/{room['id']}").json()["messages"] == [original]
+        assert client.post(f"/chat/{room['id']}/reopen").json() == reopened
+        resumed = client.post(
+            f"/chat/{room['id']}/messages", json={"body": "After reopening"}
+        )
+        assert resumed.status_code == 201
+        assert client.get(f"/chat/{room['id']}").json()["messages"] == [
+            original,
+            resumed.json(),
+        ]
+
+
+@pytest.mark.parametrize(
+    ("room_id", "status"), [(2_000_000_000, 404), (0, 422), (-1, 422)]
+)
+def test_http_reopen_rejects_missing_or_invalid_rooms(room_id, status):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from services.api.routers.chat import router
+
+    app = FastAPI()
+    app.include_router(router, prefix="/chat")
+    with TestClient(app) as client:
+        assert client.post(f"/chat/{room_id}/reopen").status_code == status
+
+
 def test_rest_updates_and_deletes_rooms():
     room = create(CreateRoomRequest(topic="Before", context="Old"))
 

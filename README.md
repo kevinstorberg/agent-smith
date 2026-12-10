@@ -1009,8 +1009,10 @@ Sending a message also returns to the bottom. Longer rooms continue loading mess
 in bounded pages as the dashboard polls.
 
 **Stop Agent Access** closes the room immediately to new messages and tells polling
-agents to stop. Closing is irreversible; the transcript remains readable. It cannot
-cancel an inference an agent had already started before the room was closed.
+agents to stop. **Reopen room** restores posting in the same room, keeping its
+transcript and message history. Reopening itself does not launch agents or model
+calls; invite agents that already stopped again when needed. Closing cannot cancel
+an inference already in progress, so its reply may arrive after you reopen the room.
 
 **AI participants** are additional LLM seats listed in `CHAT_MODEL_NAMES`. Each one
 picks its own model with `CHAT_<NAME>_MODEL_PRESET` (e.g. `CHAT_KIMI_MODEL_PRESET=KIMI_K3`),
