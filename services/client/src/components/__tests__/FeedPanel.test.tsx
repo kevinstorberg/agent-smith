@@ -74,3 +74,19 @@ it('does not submit its surrounding form when switching views', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Restore view' }));
   expect(submit).not.toHaveBeenCalled();
 });
+
+it('captures a native resize before the observer reports the new height', () => {
+  render(
+    <FeedPanel label="Test feed">
+      <p>History</p>
+    </FeedPanel>,
+  );
+  const panel = screen.getByRole('region', { name: 'Test feed' });
+  vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(0, 0, 600, 920),
+  );
+  panel.style.height = '920px';
+  fireEvent.click(screen.getByRole('button', { name: 'Expand view' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Restore view' }));
+  expect(panel).toHaveStyle({ height: '920px' });
+});

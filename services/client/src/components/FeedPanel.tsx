@@ -71,6 +71,14 @@ export function FeedPanel({
     [mount],
   );
 
+  function toggleView() {
+    if (!expanded && panel.current) {
+      const measured = Math.round(panel.current.getBoundingClientRect().height);
+      if (measured >= MIN_HEIGHT && measured <= MAX_HEIGHT) setHeight(measured);
+    }
+    setExpanded((current) => !current);
+  }
+
   return (
     <>
       <div className="feed-panel-host" ref={inline} />
@@ -113,7 +121,7 @@ export function FeedPanel({
               type="button"
               className="btn"
               aria-expanded={expanded}
-              onClick={() => setExpanded((current) => !current)}
+              onClick={toggleView}
             >
               {expanded ? 'Restore view' : 'Expand view'}
             </button>
