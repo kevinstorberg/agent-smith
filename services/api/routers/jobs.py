@@ -90,8 +90,7 @@ def for_graph(
     for config in list_configs_for_jobs(list(grouped)):
         grouped[config["job_id"]].append(config)
     items = [
-        with_device_status(job, DEVICE_NAME, configs=grouped[job["id"]])
-        for job in jobs
+        with_device_status(job, DEVICE_NAME, configs=grouped[job["id"]]) for job in jobs
     ]
     return list_response(items, len(items))
 
@@ -102,7 +101,9 @@ class JobCreateRequest(BaseModel):
     schedule_config: dict
     input_params: dict
     description: str | None = None
-    device_scope: Literal["all_devices", "this_device", "selected_devices"] = "this_device"
+    device_scope: Literal["all_devices", "this_device", "selected_devices"] = (
+        "this_device"
+    )
     allowed_devices: list[str] | None = None
 
     @model_validator(mode="after")
@@ -131,7 +132,9 @@ def create(body: JobCreateRequest):
             body.schedule_config,
             body.input_params,
             body.description,
-            devices=creation_devices(body.device_scope, body.allowed_devices, DEVICE_NAME),
+            devices=creation_devices(
+                body.device_scope, body.allowed_devices, DEVICE_NAME
+            ),
         )
     except psycopg2.IntegrityError:
         raise HTTPException(
@@ -256,13 +259,15 @@ def _change_config(operation: Callable[[], object]) -> None:
 @router.post("/{job_id}/configs", status_code=201)
 def add_config(job_id: Annotated[int, Path(gt=0)], body: ConfigCreateRequest):
     require_found(get_job(job_id), "Job", job_id)
-    _change_config(lambda: create_config(
-        job_id=job_id,
-        device=body.device,
-        repo=body.repo,
-        enabled=body.enabled,
-        exclude=body.exclude,
-    ))
+    _change_config(
+        lambda: create_config(
+            job_id=job_id,
+            device=body.device,
+            repo=body.repo,
+            enabled=body.enabled,
+            exclude=body.exclude,
+        )
+    )
     return list_configs(job_id)
 
 
@@ -291,14 +296,20 @@ def _require_config_of_job(job_id: int, config_id: int) -> dict:
 
 
 @router.patch("/{job_id}/configs/{config_id}")
-def patch_config(job_id: Annotated[int, Path(gt=0)], config_id: Annotated[int, Path(gt=0)], body: ConfigUpdateRequest):
+def patch_config(
+    job_id: Annotated[int, Path(gt=0)],
+    config_id: Annotated[int, Path(gt=0)],
+    body: ConfigUpdateRequest,
+):
     _require_config_of_job(job_id, config_id)
     _change_config(lambda: update_config(config_id, **update_fields(body)))
     return list_configs(job_id)
 
 
 @router.delete("/{job_id}/configs/{config_id}")
-def remove_config(job_id: Annotated[int, Path(gt=0)], config_id: Annotated[int, Path(gt=0)]):
+def remove_config(
+    job_id: Annotated[int, Path(gt=0)], config_id: Annotated[int, Path(gt=0)]
+):
     _require_config_of_job(job_id, config_id)
     _change_config(lambda: delete_config(config_id))
     return delete_response(config_id)

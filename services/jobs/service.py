@@ -133,9 +133,11 @@ def create_job_with_default_config(
 ) -> int:
     if devices is not None and device is not None:
         raise ValueError("Specify devices or device, not both")
-    selected = validate_devices(devices, allow_all=True) if devices is not None else [
-        validate_device(DEVICE_NAME if device is None else device)
-    ]
+    selected = (
+        validate_devices(devices, allow_all=True)
+        if devices is not None
+        else [validate_device(DEVICE_NAME if device is None else device)]
+    )
     with get_connection() as conn:
         job_id = BackgroundJobModel.create(
             name=name,

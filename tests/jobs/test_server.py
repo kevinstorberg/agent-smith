@@ -1,4 +1,5 @@
 """Tests for the jobs MCP server tools (services/jobs/server.py)."""
+
 from __future__ import annotations
 
 from services.config import DEVICE_NAME
@@ -36,7 +37,9 @@ def test_job_create_attaches_default_config():
 
 def test_job_create_requires_command():
     with pytest.raises(ValueError):
-        job_create(name="JOBTEST MCP NoCmd", schedule_config={"minutes": 5}, input_params={})
+        job_create(
+            name="JOBTEST MCP NoCmd", schedule_config={"minutes": 5}, input_params={}
+        )
 
 
 def test_job_list_and_update_and_delete():

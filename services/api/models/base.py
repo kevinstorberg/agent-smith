@@ -7,7 +7,13 @@ from psycopg2.extras import Json, RealDictCursor
 
 from services.db import get_connection
 
-TIMESTAMP_FIELDS = ("created_at", "updated_at", "timestamp", "started_at", "completed_at")
+TIMESTAMP_FIELDS = (
+    "created_at",
+    "updated_at",
+    "timestamp",
+    "started_at",
+    "completed_at",
+)
 
 
 class BaseModel:
@@ -39,7 +45,7 @@ class BaseModel:
         placeholders = ", ".join(["%s"] * len(cols))
         col_names = ", ".join(cols)
         sql = f"INSERT INTO {cls.table} ({col_names}) VALUES ({placeholders}) RETURNING id"
-        with (get_connection() if conn is None else nullcontext(conn)) as connection:
+        with get_connection() if conn is None else nullcontext(conn) as connection:
             with connection.cursor() as cur:
                 cur.execute(sql, vals)
                 return cur.fetchone()[0]
@@ -62,7 +68,7 @@ class BaseModel:
     @classmethod
     def destroy(cls, row_id: int, *, conn: Connection | None = None) -> None:
         cls._validate_id(row_id)
-        with (get_connection() if conn is None else nullcontext(conn)) as connection:
+        with get_connection() if conn is None else nullcontext(conn) as connection:
             with connection.cursor() as cur:
                 cur.execute(f"DELETE FROM {cls.table} WHERE id = %s", (row_id,))
 
@@ -111,7 +117,7 @@ class BaseModel:
         sets.append("updated_at = now()")
         params.append(row_id)
 
-        with (get_connection() if conn is None else nullcontext(conn)) as connection:
+        with get_connection() if conn is None else nullcontext(conn) as connection:
             with connection.cursor() as cur:
                 cur.execute(
                     f"UPDATE {cls.table} SET {', '.join(sets)} WHERE id = %s",

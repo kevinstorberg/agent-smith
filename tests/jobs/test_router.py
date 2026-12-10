@@ -3,6 +3,7 @@
 Follows the repo convention of calling route handlers directly rather than
 booting the app through a TestClient.
 """
+
 from __future__ import annotations
 
 import pytest
@@ -50,11 +51,19 @@ def test_create_attaches_default_config():
 
 
 def test_create_graph_scoped_to_this_device_attaches_one_server_device_config():
-    params = {"graph_type": "echo", "graph_inputs": {"text": "scheduled graph"}, "timeout": 300}
-    job = create(JobCreateRequest(
-        name="JOBTEST R Device Graph", schedule_config={"minutes": 15},
-        input_params=params, device_scope="this_device",
-    ))
+    params = {
+        "graph_type": "echo",
+        "graph_inputs": {"text": "scheduled graph"},
+        "timeout": 300,
+    }
+    job = create(
+        JobCreateRequest(
+            name="JOBTEST R Device Graph",
+            schedule_config={"minutes": 15},
+            input_params=params,
+            device_scope="this_device",
+        )
+    )
     assert job["input_params"] == params
     assert len(job["configs"]) == 1
     config = job["configs"][0]
@@ -65,19 +74,25 @@ def test_create_graph_scoped_to_this_device_attaches_one_server_device_config():
 def test_create_rejects_unknown_device_scope():
     with pytest.raises(ValidationError):
         JobCreateRequest(
-            name="JOBTEST R Bad Device", schedule_config={"minutes": 5},
-            input_params={"command": "echo x"}, device_scope="client-supplied-device",
+            name="JOBTEST R Bad Device",
+            schedule_config={"minutes": 5},
+            input_params={"command": "echo x"},
+            device_scope="client-supplied-device",
         )
 
 
 def test_create_rejects_empty_schedule():
     with pytest.raises(ValidationError):
-        JobCreateRequest(name="JOBTEST R Bad", schedule_config={}, input_params={"command": "echo x"})
+        JobCreateRequest(
+            name="JOBTEST R Bad", schedule_config={}, input_params={"command": "echo x"}
+        )
 
 
 def test_create_requires_command():
     with pytest.raises(ValidationError):
-        JobCreateRequest(name="JOBTEST R NoCmd", schedule_config={"minutes": 5}, input_params={})
+        JobCreateRequest(
+            name="JOBTEST R NoCmd", schedule_config={"minutes": 5}, input_params={}
+        )
 
 
 def test_create_duplicate_name_conflicts():
@@ -118,10 +133,17 @@ def test_jobs_search_and_schedule_filter_apply_before_pagination():
         _create(f"JOBTEST R Controls filler {index:02}")
     matching = _create("JOBTEST R Controls Zebra")
     set_schedule_enabled(matching["id"], False)
-    result = list_all(limit=1, offset=0, q="Controls", schedule_enabled=False, sort="name")
+    result = list_all(
+        limit=1, offset=0, q="Controls", schedule_enabled=False, sort="name"
+    )
     assert result["total"] == 1
     assert [row["id"] for row in result["items"]] == [matching["id"]]
-    names = [row["name"] for row in list_all(limit=100, offset=0, q="JOBTEST R Controls", sort="name")["items"]]
+    names = [
+        row["name"]
+        for row in list_all(limit=100, offset=0, q="JOBTEST R Controls", sort="name")[
+            "items"
+        ]
+    ]
     assert names == sorted(names, key=str.lower)
 
 
@@ -153,7 +175,11 @@ def test_update_changes_fields():
 
 def test_update_replaces_command_and_graph_execution_payloads():
     job = _create("JOBTEST R Execution Mode")
-    graph = {"graph_type": "echo", "graph_inputs": {"text": "updated graph"}, "timeout": 300}
+    graph = {
+        "graph_type": "echo",
+        "graph_inputs": {"text": "updated graph"},
+        "timeout": 300,
+    }
     updated = update(job["id"], JobUpdateRequest(input_params=graph))
     assert updated["input_params"] == graph
     command = {"command": "echo command again", "timeout": 300}
@@ -188,7 +214,9 @@ def test_add_and_patch_and_remove_config():
     configs = add_config(job["id"], ConfigCreateRequest(device="laptop", repo="*"))
     assert len(configs) == 2
 
-    patched = patch_config(job["id"], default_config_id, ConfigUpdateRequest(enabled=False))
+    patched = patch_config(
+        job["id"], default_config_id, ConfigUpdateRequest(enabled=False)
+    )
     disabled = next(c for c in patched if c["id"] == default_config_id)
     assert disabled["enabled"] is False
 

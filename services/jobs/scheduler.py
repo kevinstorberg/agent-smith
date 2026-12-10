@@ -139,7 +139,9 @@ def _record_cancelled(exec_id: int, start: float, output: str = "") -> None:
     complete_execution(exec_id, status="interrupted", result=result)
 
 
-async def execute_job(job: dict, *, automatic: bool = False, device: str | None = None) -> dict:
+async def execute_job(
+    job: dict, *, automatic: bool = False, device: str | None = None
+) -> dict:
     """Run a job once, recording a ``job_executions`` row.
 
     A job is either a shell command or an in-process graph run (see module
@@ -153,7 +155,11 @@ async def execute_job(job: dict, *, automatic: bool = False, device: str | None 
     command = params.get("command")
     graph_type = params.get("graph_type")
     exec_id = await asyncio.to_thread(
-        create_execution, job_id=job_id, status="running", automatic=automatic, device=device
+        create_execution,
+        job_id=job_id,
+        status="running",
+        automatic=automatic,
+        device=device,
     )
     if exec_id is None:
         if automatic:
@@ -413,7 +419,8 @@ class JobScheduler:
             return
         self._running.add(job_id)
         task = asyncio.create_task(
-            execute_job(job, automatic=True, device=self.device_name), name=f"job-{job_id}"
+            execute_job(job, automatic=True, device=self.device_name),
+            name=f"job-{job_id}",
         )
         self._inflight.add(task)
 

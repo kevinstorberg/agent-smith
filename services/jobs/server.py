@@ -6,6 +6,7 @@ from typing import Literal
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from scripts.shared.paths import bootstrap  # noqa: E402
+
 bootstrap()
 
 from services.mcp_observability import ObservedMCP  # noqa: E402
@@ -20,7 +21,9 @@ def job_create(
     schedule_config: dict,
     input_params: dict | None = None,
     description: str = "",
-    device_scope: Literal["this_device", "all_devices", "selected_devices"] = "this_device",
+    device_scope: Literal[
+        "this_device", "all_devices", "selected_devices"
+    ] = "this_device",
     allowed_devices: list[str] | None = None,
 ) -> dict:
     """Create a background job that runs a shell command or an in-process graph on a fixed interval.
@@ -47,11 +50,17 @@ def job_create(
     from services.jobs.models.job import get_job
     from services.config import DEVICE_NAME
     from services.jobs.devices import creation_devices
-    from services.jobs.service import create_job_with_default_config, validate_input_params
+    from services.jobs.service import (
+        create_job_with_default_config,
+        validate_input_params,
+    )
 
     validate_input_params(input_params)
     job_id = create_job_with_default_config(
-        name, schedule_config, input_params or {}, empty_to_none(description),
+        name,
+        schedule_config,
+        input_params or {},
+        empty_to_none(description),
         devices=creation_devices(device_scope, allowed_devices, DEVICE_NAME),
     )
     return get_job(job_id)
@@ -154,7 +163,9 @@ def job_add_config(
     """Add a device/repo scoping config to a job. Returns all configs for the job."""
     from services.jobs.models.config import create_config, list_configs
 
-    create_config(job_id=job_id, device=device, repo=repo, enabled=enabled, exclude=exclude)
+    create_config(
+        job_id=job_id, device=device, repo=repo, enabled=enabled, exclude=exclude
+    )
     return list_configs(job_id)
 
 

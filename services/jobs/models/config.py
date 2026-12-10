@@ -1,4 +1,5 @@
 """Job config model for device/repo scoping."""
+
 from __future__ import annotations
 
 from contextlib import contextmanager, nullcontext
@@ -16,23 +17,34 @@ class JobConfigNotFoundError(LookupError):
 
 
 @contextmanager
-def config_change(*, job_id: int | None = None, config_id: int | None = None, conn=None):
-    with (get_connection() if conn is None else nullcontext(conn)) as connection:
+def config_change(
+    *, job_id: int | None = None, config_id: int | None = None, conn=None
+):
+    with get_connection() if conn is None else nullcontext(conn) as connection:
         with connection.cursor() as cur:
             if config_id is not None:
                 cur.execute("SELECT job_id FROM job_configs WHERE id=%s", (config_id,))
                 row = cur.fetchone()
                 if row is None:
-                    raise JobConfigNotFoundError("Job configuration no longer exists; reload the job")
+                    raise JobConfigNotFoundError(
+                        "Job configuration no longer exists; reload the job"
+                    )
                 job_id = row[0]
             # Automatic admission takes a shared lock on the same parent before reading configs.
-            cur.execute("SELECT id FROM background_jobs WHERE id=%s FOR UPDATE", (job_id,))
+            cur.execute(
+                "SELECT id FROM background_jobs WHERE id=%s FOR UPDATE", (job_id,)
+            )
             if cur.fetchone() is None:
                 raise JobNotFoundError("Job no longer exists; reload the Jobs page")
             if config_id is not None:
-                cur.execute("SELECT id FROM job_configs WHERE id=%s AND job_id=%s", (config_id, job_id))
+                cur.execute(
+                    "SELECT id FROM job_configs WHERE id=%s AND job_id=%s",
+                    (config_id, job_id),
+                )
                 if cur.fetchone() is None:
-                    raise JobConfigNotFoundError("Job configuration no longer exists; reload the job")
+                    raise JobConfigNotFoundError(
+                        "Job configuration no longer exists; reload the job"
+                    )
         yield connection
 
 
@@ -82,7 +94,7 @@ class JobConfigModel(BaseModel):
             cls._validate_id(job_id)
         if not job_ids:
             return []
-        with (get_connection() if conn is None else nullcontext(conn)) as connection:
+        with get_connection() if conn is None else nullcontext(conn) as connection:
             with connection.cursor(cursor_factory=RealDictCursor) as cur:
                 cur.execute(
                     f"SELECT * FROM {cls.table} WHERE job_id = ANY(%s) ORDER BY id",

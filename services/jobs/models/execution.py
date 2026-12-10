@@ -54,7 +54,9 @@ class JobExecutionModel(BaseModel):
                 )
                 if cur.fetchone() is None:
                     return None
-            if automatic and not job_targets(list_configs(job_id, conn=conn), device_name):
+            if automatic and not job_targets(
+                list_configs(job_id, conn=conn), device_name
+            ):
                 return None
             return super().create(
                 conn=conn, job_id=job_id, status=status, device=device_name
