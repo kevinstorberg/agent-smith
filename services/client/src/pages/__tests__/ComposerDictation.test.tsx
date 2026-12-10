@@ -112,6 +112,71 @@ afterEach(() => {
 });
 
 describe('composer dictation', () => {
+  it('ignores a closed snapshot started during reopen without advancing the message cursor', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const closed = {
+      ...room,
+      state: 'closed' as const,
+      closed_at: room.created_at,
+    };
+    const first = chatMessage(1, 'First message');
+    const second = chatMessage(2, 'Arrived while reopening');
+    let finishRead!: (value: {
+      room: typeof closed;
+      messages: ChatMessage[];
+      last_message_id: number;
+      has_more: boolean;
+    }) => void;
+    let finishReopen!: (value: typeof room) => void;
+    vi.mocked(api.chat.get)
+      .mockResolvedValueOnce({
+        room: closed,
+        messages: [first],
+        last_message_id: 1,
+        has_more: false,
+      })
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishRead = resolve;
+        }),
+      )
+      .mockResolvedValue({
+        room,
+        messages: [second],
+        last_message_id: 2,
+        has_more: false,
+      });
+    vi.mocked(api.chat.reopen).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishReopen = resolve;
+      }),
+    );
+    renderWithProviders(<ChatPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Reopen room' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(api.chat.get).toHaveBeenLastCalledWith(room.id, 1);
+    await act(async () => finishReopen(room));
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeEnabled();
+    await act(async () =>
+      finishRead({
+        room: closed,
+        messages: [second],
+        last_message_id: 2,
+        has_more: false,
+      }),
+    );
+    expect(
+      screen.queryByRole('button', { name: 'Reopen room' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeEnabled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(api.chat.get).toHaveBeenLastCalledWith(room.id, 1);
+    expect(screen.getByText(second.body)).toBeVisible();
+  });
   it('reopens the same room with its history and draft, then permits dictation and posting', async () => {
     let current: ChatRoom = room;
     const history = chatMessage(1, 'Earlier history');

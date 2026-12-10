@@ -38,6 +38,7 @@ interface RoomSession {
   roomId: number;
   cursor: number;
   inFlight: boolean;
+  stateVersion: number;
 }
 
 function invitePrompt(roomId: number): string {
@@ -129,9 +130,14 @@ export function ChatPage() {
       if (!session || session.roomId !== selectedRoomId || session.inFlight)
         return;
       session.inFlight = true;
+      const stateVersion = session.stateVersion;
       try {
         const result = await api.chat.get(session.roomId, session.cursor);
-        if (roomSession.current !== session) return;
+        if (
+          roomSession.current !== session ||
+          session.stateVersion !== stateVersion
+        )
+          return;
         if (
           result.room.id !== session.roomId ||
           !Number.isSafeInteger(result.last_message_id) ||
@@ -150,7 +156,11 @@ export function ChatPage() {
           ),
         );
       } catch (error) {
-        if (roomSession.current === session && showError) {
+        if (
+          roomSession.current === session &&
+          session.stateVersion === stateVersion &&
+          showError
+        ) {
           notify(
             error instanceof Error ? error.message : String(error),
             'error',
@@ -167,7 +177,12 @@ export function ChatPage() {
     const session =
       selectedRoomId === null
         ? null
-        : { roomId: selectedRoomId, cursor: 0, inFlight: false };
+        : {
+            roomId: selectedRoomId,
+            cursor: 0,
+            inFlight: false,
+            stateVersion: 0,
+          };
     roomSession.current = session;
     setDetail(null);
     setEditing(false);
@@ -322,6 +337,7 @@ export function ChatPage() {
       return;
     const roomId = detail.room.id;
     await withSubmissionLock(changingRoomState, async () => {
+      session.stateVersion += 1;
       setSaving(true);
       try {
         const operation = state === 'open' ? api.chat.reopen : api.chat.stop;
@@ -342,6 +358,7 @@ export function ChatPage() {
             'error',
           );
       } finally {
+        session.stateVersion += 1;
         if (isMounted()) setSaving(false);
       }
     });
