@@ -6,6 +6,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from services.news_feed.contracts import PostUpdate
+from services.feed_pagination import FEED_PAGE_SIZE
 from services.news_feed.service import (
     FeedBusy,
     UpdateConflict,
@@ -32,7 +33,7 @@ def read(
     request: Request,
     before_id: int | None = Query(None, gt=0),
     after_id: int | None = Query(None, ge=0),
-    limit: int = Query(20, ge=1, le=100),
+    limit: int = Query(FEED_PAGE_SIZE, ge=1, le=FEED_PAGE_SIZE),
     offset: int | None = Query(None, ge=0),
     project: str | None = Query(None),
 ) -> dict[str, Any]:

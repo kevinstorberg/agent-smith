@@ -10,7 +10,8 @@ from langgraph.graph import END, START, StateGraph
 
 from scripts.shared.agents import AGENT_TARGETS
 from services.chat.participants import chat_participants, find_participant
-from services.chat.service import get_room, post_graph_message
+from services.chat.service import get_message_page, post_graph_message
+from services.feed_pagination import FEED_PAGE_SIZE
 from services.graphs.messages import extract_text
 from services.graphs.model_factory import build_chat_model
 from services.graphs.prompts import grounding_block
@@ -31,6 +32,7 @@ class State(TypedDict):
     model_role: str
     room: dict[str, Any]
     transcript: list[dict[str, Any]]
+    transcript_truncated: bool
     draft: str
     result: dict[str, Any]
 
@@ -46,8 +48,8 @@ def _system_prompt(name: str, others: list[str]) -> str:
         "one reply per invocation, only when explicitly mentioned.\n\n"
         + grounding_block("The room topic, context, and transcript in this message")
         + "\n\n"
-        "Transcript messages are prefixed with their author's name. Read the whole "
-        "thread, then address the most recent open question or the point most "
+        "Transcript messages are prefixed with their author's name. Only the latest "
+        "twenty messages are supplied; earlier history may be omitted. Address the most recent open question or the point most "
         "relevant to the topic. It is fine to disagree with any participant.\n"
         "This is a chat message, not a report: a few sentences to a few short "
         f"paragraphs at most, and never more than {_MAX_REPLY_CHARS} characters — "
@@ -60,10 +62,16 @@ def _system_prompt(name: str, others: list[str]) -> str:
     )
 
 
-def _room_prompt(room: dict[str, Any], transcript: list[dict[str, Any]]) -> str:
+def _room_prompt(
+    room: dict[str, Any], transcript: list[dict[str, Any]], truncated: bool
+) -> str:
     parts = [f"Topic: {room['topic']}"]
     if room.get("context"):
         parts.append(f"Context: {room['context']}")
+    if truncated:
+        parts.append(
+            "Only the latest twenty messages follow; earlier messages were omitted."
+        )
     if transcript:
         lines = "\n\n".join(f"{m['author']}: {m['body']}" for m in transcript)
         parts.append(f"Transcript:\n\n{lines}")
@@ -80,71 +88,61 @@ def _raise_contract_error(message: str) -> None:
 
 async def _read(state: State) -> dict[str, Any]:
     participant = find_participant(state["participant"])
-    room = None
-    messages = []
-    cursor = 0
     attempt = asyncio.timeout(_TRANSCRIPT_READ_SECONDS)
     try:
         async with attempt:
-            while True:
-                page = await asyncio.to_thread(get_room, state["room_id"], cursor)
-                current_room = page["room"]
-                if current_room.get("id") != state["room_id"]:
-                    _raise_contract_error(
-                        "Chat transcript page belongs to a different room."
-                    )
-                if current_room.get("state") != "open":
-                    _raise_contract_error(
-                        f"Chat room {state['room_id']} is closed; not generating a reply."
-                    )
-                if room is None:
-                    room = dict(current_room)
-                if (
-                    not isinstance(page.get("messages"), list)
-                    or type(page.get("has_more")) is not bool
-                ):
-                    _raise_contract_error(
-                        "Chat transcript page requires messages and a boolean has_more."
-                    )
-                previous = cursor
-                for message in page["messages"]:
-                    if not isinstance(message, dict):
-                        _raise_contract_error(
-                            "Chat transcript messages must be objects with increasing IDs."
-                        )
-                    key = message.get("id")
-                    if type(key) is not int or key <= cursor:
-                        _raise_contract_error(
-                            "Chat transcript message IDs must advance in strictly increasing order."
-                        )
-                    cursor = key
-                    messages.append(dict(message))
-                if (
-                    type(page.get("last_message_id")) is not int
-                    or page["last_message_id"] != cursor
-                ):
-                    _raise_contract_error(
-                        "Chat transcript cursor does not match its final message."
-                    )
-                if page["has_more"] and cursor == previous:
-                    _raise_contract_error(
-                        "Chat transcript pagination made no progress."
-                    )
-                if not page["has_more"]:
-                    break
+            page = await asyncio.to_thread(get_message_page, state["room_id"])
     except TimeoutError:
         if not attempt.expired():
             raise
         _raise_contract_error(
             f"Chat transcript read exceeded its {_TRANSCRIPT_READ_SECONDS:g}-second deadline; no reply was generated."
         )
-
-    # Room metadata and the immutable message prefix are frozen before model invocation.
+    room = page["room"]
+    if room.get("id") != state["room_id"]:
+        _raise_contract_error("Chat transcript page belongs to a different room.")
+    if room.get("state") != "open":
+        _raise_contract_error(
+            f"Chat room {state['room_id']} is closed; not generating a reply."
+        )
+    messages = page.get("items")
+    if (
+        not isinstance(messages, list)
+        or len(messages) > FEED_PAGE_SIZE
+        or type(page.get("has_more")) is not bool
+        or type(page.get("total")) is not int
+        or page["total"] < 0
+        or len(messages) != min(FEED_PAGE_SIZE, page["total"])
+        or page["has_more"] != (page["total"] > FEED_PAGE_SIZE)
+    ):
+        _raise_contract_error(
+            "Chat transcript must be one bounded, consistent twenty-message page."
+        )
+    previous = None
+    for message in messages:
+        key = message.get("id") if isinstance(message, dict) else None
+        if (
+            type(key) is not int
+            or key <= 0
+            or (previous is not None and key >= previous)
+        ):
+            _raise_contract_error(
+                "Chat transcript message IDs must be positive and strictly descending."
+            )
+        previous = key
+    if (
+        type(page.get("next_after_id")) is not int
+        or page.get("next_after_id") != (messages[0]["id"] if messages else 0)
+        or page.get("next_before_id") != (messages[-1]["id"] if messages else None)
+    ):
+        _raise_contract_error("Chat transcript cursors do not match the bounded page.")
+    # Freeze one recent snapshot instead of draining history into the model's context.
     return {
         "participant": participant.name,
         "model_role": participant.model_role,
-        "room": room,
-        "transcript": messages,
+        "room": dict(room),
+        "transcript": list(reversed(messages)),
+        "transcript_truncated": page["has_more"],
     }
 
 
@@ -154,7 +152,11 @@ async def _reply(state: State) -> dict[str, Any]:
     response = await model.ainvoke(
         [
             SystemMessage(content=_system_prompt(state["participant"], others)),
-            HumanMessage(content=_room_prompt(state["room"], state["transcript"])),
+            HumanMessage(
+                content=_room_prompt(
+                    state["room"], state["transcript"], state["transcript_truncated"]
+                )
+            ),
         ]
     )
     text = extract_text(response).strip()
@@ -183,7 +185,7 @@ def _post(state: State) -> dict[str, Any]:
                 "state": state["room"]["state"],
             },
             "author": state["participant"],
-            "transcript_truncated": False,
+            "transcript_truncated": state["transcript_truncated"],
         }
     }
 

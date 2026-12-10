@@ -1,5 +1,5 @@
 import { test, expect, type APIRequest } from './fixtures';
-import { chatDetail, chatMessage, chatRoom } from './chatFixture';
+import { chatPage, chatMessage, chatRoom } from './chatFixture';
 import { fakeSpeech, speak } from './speechFixture';
 import {
   expectControlReachable,
@@ -19,12 +19,8 @@ test('A closed room reopens with its history and draft, then accepts a dictated 
   let posts = 0;
   fixtureAPI.get('/api/chat', () => ({ items: [room], total: 1 }));
   fixtureAPI.get('/api/chat/config', { participants: [] });
-  fixtureAPI.get('/api/chat/1', ({ url }: APIRequest) =>
-    chatDetail(
-      room,
-      messages,
-      Number(url.searchParams.get('after_message_id') || 0),
-    ),
+  fixtureAPI.get('/api/chat/1/messages', ({ url }: APIRequest) =>
+    chatPage(room, messages, url),
   );
   fixtureAPI.mock('POST', '/api/chat/1/stop', () => {
     room = { ...room, state: 'closed', closed_at: '2026-12-09T23:00:00Z' };

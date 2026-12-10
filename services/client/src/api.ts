@@ -1,6 +1,6 @@
 import type { EvidenceSort } from './utils/evidenceSorting';
 import type { CostResponse } from './types/costs';
-import { NEWS_FEED_PAGE_SIZE } from './constants';
+import { FEED_PAGE_SIZE, NEWS_FEED_PAGE_SIZE } from './constants';
 import type {
   ACTION_ITEM_SORT_OPTIONS,
   ACTION_ITEM_PROPOSAL_STATUSES,
@@ -1302,12 +1302,18 @@ export interface NewsFeedUpdate extends NewsFeedInput {
   created_at: string;
 }
 
-export interface NewsFeedPage {
-  items: NewsFeedUpdate[];
+export interface FeedPage<Item = { id: number }> {
+  items: Item[];
   total: number;
   next_after_id: number;
   next_before_id: number | null;
   has_more: boolean;
+}
+
+export type NewsFeedPage = FeedPage<NewsFeedUpdate>;
+
+export interface ChatMessagePage extends FeedPage<ChatMessage> {
+  room: ChatRoom;
 }
 
 export interface NewsFeedQuery {
@@ -2162,6 +2168,19 @@ export const api = {
       get<ChatRoomDetail>(`/chat/${id}`, {
         after_message_id: String(afterMessageId),
       }),
+    page: (id: number, query: { beforeId?: number; offset?: number } = {}) =>
+      get<ChatMessagePage>(
+        `/chat/${id}/messages`,
+        {
+          limit: String(FEED_PAGE_SIZE),
+          offset: String(query.offset ?? 0),
+          ...(query.beforeId === undefined
+            ? {}
+            : { before_id: String(query.beforeId) }),
+        },
+        10_000,
+        'Chat could not refresh. Retry to load messages.',
+      ),
     postMessage: (id: number, body: string) =>
       post<ChatMessage>(`/chat/${id}/messages`, { body }),
     stop: (id: number) => post<ChatRoom>(`/chat/${id}/stop`, {}),

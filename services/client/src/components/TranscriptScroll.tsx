@@ -1,4 +1,11 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 
 export function TranscriptScroll({
   children,
@@ -6,14 +13,21 @@ export function TranscriptScroll({
   sentMessageId = null,
   label,
   className = '',
+  viewportRef,
 }: {
   children: ReactNode;
   revision: string | number;
   sentMessageId?: string | number | null;
   label: string;
   className?: string;
+  viewportRef?: RefObject<HTMLDivElement | null>;
 }) {
   const transcript = useRef<HTMLDivElement>(null);
+  useImperativeHandle(viewportRef, () => {
+    const element = transcript.current;
+    if (!element) throw new Error('The transcript viewport is not mounted.');
+    return element;
+  }, []);
   const handledSend = useRef<string | number | null>(null);
   const displayed = useRef<string | number | null>(null);
   const [atBottom, setAtBottom] = useState(true);

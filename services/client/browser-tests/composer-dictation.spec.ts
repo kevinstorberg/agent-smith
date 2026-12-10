@@ -1,5 +1,5 @@
 import { test, expect, type APIRequest } from './fixtures';
-import { chatDetail, chatRoom } from './chatFixture';
+import { chatPage, chatRoom } from './chatFixture';
 import {
   expectControlReachable,
   expectControlsUnclipped,
@@ -70,7 +70,7 @@ test('Chat dictation sends visible speech with Enter and keeps Shift+Enter for n
   const room = chatRoom();
   fixtureAPI.get('/api/chat', { items: [room], total: 1 });
   fixtureAPI.get('/api/chat/config', { participants: [] });
-  fixtureAPI.get('/api/chat/1', chatDetail(room, []));
+  fixtureAPI.get('/api/chat/1/messages', chatPage(room, []));
   let sends = 0;
   fixtureAPI.mock('POST', '/api/chat/1/messages', ({ request }: APIRequest) => {
     expect(request.postDataJSON().body).toBe('Typed first spoken next\n');
