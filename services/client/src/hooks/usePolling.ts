@@ -6,6 +6,7 @@ import { usePageRefresh } from '../context/usePageRefresh';
 interface UsePollingOptions {
   enabled?: boolean;
   intervalMs?: number | null;
+  refreshRevision?: number;
 }
 
 function validateInterval(intervalMs: number) {
@@ -18,12 +19,16 @@ function validateInterval(intervalMs: number) {
 
 export function usePolling(
   callback: () => void | Promise<void>,
-  { enabled = true, intervalMs = POLL_INTERVAL_MS }: UsePollingOptions = {},
+  {
+    enabled = true,
+    intervalMs = POLL_INTERVAL_MS,
+    refreshRevision = 0,
+  }: UsePollingOptions = {},
 ) {
   if (intervalMs !== null) validateInterval(intervalMs);
   const visible = usePageVisible();
   const { revision } = usePageRefresh();
-  const observed = useRef(revision);
+  const observed = useRef({ revision, refreshRevision });
   const pending = useRef(false);
   const mounted = useRef(false);
 
@@ -62,12 +67,15 @@ export function usePolling(
   }, []);
 
   useEffect(() => {
-    if (revision !== observed.current) {
-      observed.current = revision;
+    if (
+      revision !== observed.current.revision ||
+      refreshRevision !== observed.current.refreshRevision
+    ) {
+      observed.current = { revision, refreshRevision };
       pending.current = true;
     }
     if (pending.current) void tick();
-  }, [revision, enabled, visible, tick]);
+  }, [revision, refreshRevision, enabled, visible, tick]);
 
   useEffect(() => {
     if (!enabled || !visible || intervalMs === null) return undefined;

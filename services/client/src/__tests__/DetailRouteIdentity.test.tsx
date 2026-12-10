@@ -791,3 +791,8 @@ describe('detail route resource identity', () => {
     expectRoute('/eval-configs/2');
   });
 });
+
+vi.mock('../context/ProposalCountsContext', () => ({
+  ProposalCountsProvider: ({ children }: { children: React.ReactNode }) =>
+    children,
+}));

@@ -14,6 +14,9 @@ import type {
   MeetingActionItemProposals,
 } from '../src/api';
 
+// Navigation shares aggregate totals; harness proposal content and decisions stay separate.
+const HARNESS_BADGE_COUNTS_PATH = '/api/proposals/counts';
+
 test.beforeEach(({ fixtureAPI }) => {
   fixtureAPI.get('/api/action-items/epics', { items: [] });
 });
@@ -495,8 +498,13 @@ test('proposed Action Items have a separate workspace list and review endpoint',
     page.getByRole('region', { name: 'Proposed action item changes' }),
   ).toBeVisible();
   expect(
-    fixtureAPI.requests.filter((entry) =>
-      new URL(entry.url).pathname.startsWith('/api/proposals'),
+    fixtureAPI.requests.filter(
+      (entry) =>
+        new URL(entry.url).pathname.startsWith('/api/proposals') &&
+        !(
+          entry.method === 'GET' &&
+          new URL(entry.url).pathname === HARNESS_BADGE_COUNTS_PATH
+        ),
     ),
   ).toEqual([]);
 });

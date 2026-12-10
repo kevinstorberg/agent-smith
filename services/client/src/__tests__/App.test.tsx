@@ -255,3 +255,8 @@ describe('App', () => {
     expect(screen.getByText('ChatPage')).toBeInTheDocument();
   });
 });
+
+vi.mock('../context/ProposalCountsContext', () => ({
+  ProposalCountsProvider: ({ children }: { children: React.ReactNode }) =>
+    children,
+}));

@@ -1,3 +1,4 @@
+import { ProposalReviewProviders } from '../../test-utils/ProposalReviewProviders';
 import {
   chooseEpic,
   findEpicChoice,
@@ -21,6 +22,7 @@ import { epicReference } from '../../utils/actionItemEpics';
 
 vi.mock('../../api', () => ({
   api: {
+    proposals: { counts: vi.fn() },
     actionItemEpics: { list: vi.fn() },
     actionItemProposals: {
       list: vi.fn(),
@@ -34,6 +36,11 @@ vi.mock('../../api', () => ({
 beforeEach(() => {
   document.cookie = 'agent-smith.ui.v1=; Path=/; Max-Age=0';
   vi.resetAllMocks();
+  vi.mocked(api.proposals.counts).mockResolvedValue({
+    pending: 0,
+    approved: 0,
+    rejected: 0,
+  });
   vi.mocked(api.actionItemEpics.list).mockResolvedValue({ items: [] });
   vi.mocked(api.actionItemProposals.list).mockResolvedValue({
     items: [actionItemProposal()],
@@ -55,6 +62,7 @@ beforeEach(() => {
 
 function render() {
   return renderWithProviders(<ActionItemProposalsIndexPage />, {
+    wrapper: ProposalReviewProviders,
     initialEntries: ['/action-items/proposals'],
   });
 }
@@ -224,6 +232,7 @@ describe('Proposed Action Items', () => {
       superseded: 1,
     });
     renderWithProviders(<ActionItemProposalsIndexPage />, {
+      wrapper: ProposalReviewProviders,
       initialEntries: ['/action-items/proposals?status=superseded'],
     });
     expect(
@@ -378,6 +387,7 @@ describe('Proposed Action Items', () => {
 
   it('preserves query preferences when the status select changes', async () => {
     renderWithProviders(<ActionItemProposalsIndexPage />, {
+      wrapper: ProposalReviewProviders,
       initialEntries: ['/action-items/proposals?status=approved&q=release'],
     });
     await waitFor(() =>

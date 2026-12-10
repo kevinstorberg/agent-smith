@@ -10,6 +10,7 @@ import {
 import { useActionItemProposalDecision } from '../hooks/useActionItemProposalDecision';
 import { ActionItemProposalSummary } from '../components/ActionItemProposalSummary';
 import { useNotification } from '../context/useNotification';
+import { useRefreshProposalCounts } from '../context/useProposalCounts';
 import { useApiMutation } from '../hooks/useApiMutation';
 import { useApiRead } from '../hooks/useApiRead';
 import { usePageLifetime } from '../hooks/usePageLifetime';
@@ -26,12 +27,19 @@ function ActionItemProposalDetail({ id }: { id: number }) {
   const navigate = useNavigate();
   const isCurrent = usePageLifetime();
   const { notify } = useNotification();
+  const refreshCounts = useRefreshProposalCounts();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const read = useApiRead(
     useCallback(() => api.actionItemProposals.get(Number(id)), [id]),
   );
   const remove = useApiMutation({
-    mutationFn: () => api.actionItemProposals.remove(Number(id)),
+    mutationFn: async () => {
+      try {
+        return await api.actionItemProposals.remove(Number(id));
+      } finally {
+        refreshCounts();
+      }
+    },
     onSuccess: () => {
       if (isCurrent()) navigate('/action-items/proposals');
     },

@@ -1,3 +1,4 @@
+import { ProposalReviewProviders } from '../../test-utils/ProposalReviewProviders';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { renderWithProviders } from '../../test-utils';
@@ -22,6 +23,7 @@ const maintenanceRoutes: Record<string, string> = {
 
 vi.mock('../../api', () => ({
   api: {
+    actionItemProposals: { counts: vi.fn() },
     audit: { list: vi.fn(), counts: vi.fn() },
     evalConfigs: { suites: { list: vi.fn(), update: vi.fn() } },
     proposals: {
@@ -122,6 +124,12 @@ async function advance(milliseconds = 300) {
 beforeEach(() => {
   document.cookie = 'agent-smith.ui.v1=; Path=/; Max-Age=0';
   vi.clearAllMocks();
+  vi.mocked(api.actionItemProposals.counts).mockResolvedValue({
+    pending: 0,
+    approved: 0,
+    rejected: 0,
+    superseded: 0,
+  });
   vi.useFakeTimers();
   vi.mocked(api.audit.list).mockResolvedValue({ items: [event], total: 25 });
   vi.mocked(api.audit.counts).mockResolvedValue({
@@ -263,6 +271,7 @@ describe('Maintenance page server controls', () => {
   it('combines proposal search, all statuses, and sort without global counts', async () => {
     const list = vi.mocked(api.proposals.list);
     renderWithProviders(<ProposalsIndexPage />, {
+      wrapper: ProposalReviewProviders,
       initialEntries: ['/proposals'],
     });
     await settle();
@@ -323,6 +332,7 @@ describe('Maintenance page server controls', () => {
       total: 25,
     }));
     renderWithProviders(<ProposalsIndexPage />, {
+      wrapper: ProposalReviewProviders,
       initialEntries: ['/proposals'],
     });
     await settle();
@@ -476,7 +486,10 @@ describe('Maintenance page server controls', () => {
     'keeps $name controls mounted across loading and failure',
     async ({ name, view, placeholder, fail }) => {
       fail();
-      renderWithProviders(view, { initialEntries: [maintenanceRoutes[name]] });
+      renderWithProviders(view, {
+        wrapper: name === 'proposals' ? ProposalReviewProviders : undefined,
+        initialEntries: [maintenanceRoutes[name]],
+      });
       const input = screen.getByPlaceholderText(placeholder);
       await settle();
       expect(screen.getByRole('alert')).toHaveTextContent('Could not load');
@@ -537,7 +550,10 @@ describe('Maintenance page server controls', () => {
   ])(
     'hides previous $name matches and paging when changed criteria fail',
     async ({ name, view, placeholder, oldCell, fail }) => {
-      renderWithProviders(view, { initialEntries: [maintenanceRoutes[name]] });
+      renderWithProviders(view, {
+        wrapper: name === 'proposals' ? ProposalReviewProviders : undefined,
+        initialEntries: [maintenanceRoutes[name]],
+      });
       await settle();
       expect(screen.getByRole('cell', { name: oldCell })).toBeInTheDocument();
       fail();

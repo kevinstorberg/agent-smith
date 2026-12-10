@@ -1,3 +1,4 @@
+import { ProposalReviewProviders } from '../../test-utils/ProposalReviewProviders';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Route, Routes } from 'react-router';
@@ -17,6 +18,7 @@ vi.mock('../../api', async (original) => {
     ...actual,
     api: {
       ...actual.api,
+      proposals: { ...actual.api.proposals, counts: vi.fn() },
       actionItemEpics: { list: vi.fn() },
       actionItemProposals: {
         list: vi.fn(),
@@ -58,6 +60,7 @@ function renderPage(view: 'list' | 'detail', history = false) {
       />
     </Routes>,
     {
+      wrapper: ProposalReviewProviders,
       initialEntries: [
         view === 'detail'
           ? '/action-items/proposals/1'
@@ -72,6 +75,11 @@ const done = () =>
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.resetAllMocks();
+  vi.mocked(api.proposals.counts).mockResolvedValue({
+    pending: 0,
+    approved: 0,
+    rejected: 0,
+  });
   document.cookie = 'agent-smith.ui.v1=; Path=/; Max-Age=0';
   proposal = actionItemProposal({
     current_parent: parent,
