@@ -1009,8 +1009,10 @@ Sending a message also returns to the bottom. Longer rooms continue loading mess
 in bounded pages as the dashboard polls.
 
 **Stop Agent Access** closes the room immediately to new messages and tells polling
-agents to stop. Closing is irreversible; the transcript remains readable. It cannot
-cancel an inference an agent had already started before the room was closed.
+agents to stop. **Reopen room** restores posting in the same room, keeping its
+transcript and message history. Reopening itself does not launch agents or model
+calls; invite agents that already stopped again when needed. Closing cannot cancel
+an inference already in progress, so its reply may arrive after you reopen the room.
 
 **AI participants** are additional LLM seats listed in `CHAT_MODEL_NAMES`. Each one
 picks its own model with `CHAT_<NAME>_MODEL_PRESET` (e.g. `CHAT_KIMI_MODEL_PRESET=KIMI_K3`),
@@ -1024,12 +1026,24 @@ participant name is also its stored message author, so pick names that don't col
 with `user`/`claude`/`codex`/`gemini`/`smith` (enforced at startup). The graphs MCP server
 must be restarted to refresh the `run_graph` tool description after changing graphs.
 
+## Voice input
+
+Chat Rooms, News Feed, and Ask Smith use the same dictation controls. Press
+**Dictate** and words appear directly in the editable message box. **Enter** sends
+the visible text immediately and stops recording; **Shift+Enter** adds a newline.
+The Send or Post update button is hidden while dictating. Stopping dictation
+without pressing Enter keeps your draft and never sends it automatically.
+
+Manual edits take ownership of the current phrase, so later speech corrections
+cannot overwrite them; new recognized phrases append to the draft. Failed sends
+keep the draft for review and retry. News Feed handoffs still require a recipient,
+and closed chat rooms cannot accept messages. Your browser controls microphone
+permission and speech availability; typing remains available without speech support.
+
 ## Ask Smith
 
 **Ask Smith** stays in the bottom-right corner throughout the dashboard. Type a
-request, or press **Dictate** to speak directly into the message box. While
-dictating, **Enter** sends the visible text immediately and stops recording;
-**Shift+Enter** adds a newline. The Send button is hidden while dictating.
+request, or use the shared [dictation controls](#voice-input).
 Closing the panel preserves the draft and conversation; **New chat** starts fresh.
 Opening the panel or loading history does not call a model.
 

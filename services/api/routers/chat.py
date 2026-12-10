@@ -22,6 +22,7 @@ from services.chat.service import (
     get_room,
     list_rooms,
     post_user_message,
+    reopen_room,
     stop_agent_access,
     update_room,
 )
@@ -60,7 +61,9 @@ def list_all(
     status: Literal["open", "closed"] | None = None,
     sort: Annotated[str, Query(pattern=sort_pattern(CHAT_SORTS))] = "updated",
 ):
-    rooms, total = _call(list_rooms, limit=limit, offset=offset, q=q, status=status, sort=sort)
+    rooms, total = _call(
+        list_rooms, limit=limit, offset=offset, q=q, status=status, sort=sort
+    )
     return list_response(rooms, total)
 
 
@@ -90,7 +93,9 @@ def delete(room_id: int):
 
 
 @router.post("/{room_id}/messages", status_code=201)
-def post_message(room_id: int, body: PostMessageRequest, background_tasks: BackgroundTasks):
+def post_message(
+    room_id: int, body: PostMessageRequest, background_tasks: BackgroundTasks
+):
     # A misconfigured participant registry fails the request here, before the
     # message is stored — mentions are never silently disabled.
     participants = _call(chat_participants)
@@ -99,7 +104,9 @@ def post_message(room_id: int, body: PostMessageRequest, background_tasks: Backg
     # coding agents can never summon each other into a reply loop.
     for participant in participants:
         # (?<!\w) keeps emails like mail@kimi.example from reading as mentions.
-        if re.search(rf"(?<!\w)@{re.escape(participant.name)}\b", body.body, re.IGNORECASE):
+        if re.search(
+            rf"(?<!\w)@{re.escape(participant.name)}\b", body.body, re.IGNORECASE
+        ):
             background_tasks.add_task(_run_mentioned_reply, room_id, participant.name)
     return message
 
@@ -111,10 +118,17 @@ async def _run_mentioned_reply(room_id: int, participant: str) -> None:
         await dispatch("chat", {"room_id": room_id, "participant": participant})
     except Exception:  # noqa: BLE001 - background task; surface via logs, never a 500
         log.exception(
-            "chat: mention-triggered reply failed for %s in room %s", participant, room_id
+            "chat: mention-triggered reply failed for %s in room %s",
+            participant,
+            room_id,
         )
 
 
 @router.post("/{room_id}/stop")
 def stop(room_id: int):
     return _call(stop_agent_access, room_id)
+
+
+@router.post("/{room_id}/reopen")
+def reopen(room_id: int):
+    return _call(reopen_room, room_id)

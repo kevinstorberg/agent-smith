@@ -4,7 +4,10 @@ import {
   ActionReceiptCard,
   type AssistantAction as Action,
 } from './ActionReceiptCard';
-import { DictationButton, type DictationHandle } from './DictationButton';
+import { DictationButton } from './DictationButton';
+import { DictationSubmit } from './DictationSubmit';
+import { useDictationComposer } from '../hooks/useDictationComposer';
+import { withSubmissionLock } from '../utils/submissionLock';
 import { MessageCard } from './MessageCard';
 import { TranscriptScroll } from './TranscriptScroll';
 import './assistant.css';
@@ -56,7 +59,14 @@ export function AssistantDock() {
   );
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
-  const [voiceActive, setVoiceActive] = useState(false);
+  const {
+    inputRef,
+    dictationRef,
+    active: voiceActive,
+    onActiveChange,
+    onKeyDown,
+    snapshotAndStop,
+  } = useDictationComposer(draft);
   const [conversation, setConversation] = useState(savedConversation);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,8 +83,6 @@ export function AssistantDock() {
   } | null>(null);
   const request = useRef<{ id: string; body: string } | null>(null);
   const launcher = useRef<HTMLButtonElement>(null);
-  const textarea = useRef<HTMLTextAreaElement>(null);
-  const dictation = useRef<DictationHandle>(null);
   const [sentRequest, setSentRequest] = useState<string | null>(null);
   const current = useRef({ conversation, busy });
   const generation = useRef(0);
@@ -131,11 +139,11 @@ export function AssistantDock() {
         if (active) setError(cause.message);
       });
     void refreshTools();
-    textarea.current?.focus();
+    inputRef.current?.focus();
     return () => {
       active = false;
     };
-  }, [open, refreshTools]);
+  }, [open, refreshTools, inputRef]);
 
   useEffect(() => {
     if ((!open && !busy) || !conversation) return;
@@ -219,44 +227,43 @@ export function AssistantDock() {
   }
 
   async function send() {
-    if (!draft.trim() || busy || workingAction || submitting.current) return;
-    submitting.current = true;
-    generation.current += 1;
-    setError('');
-    try {
-      const body = (dictation.current?.snapshotAndStop() ?? draft).trim();
-      setBusy(true);
-      let id = conversation;
-      if (!id) {
-        id = (await api<{ id: string }>('/conversations', {})).id;
-        setConversation(id);
-        try {
-          localStorage.setItem('smith-conversation', id);
-        } catch {
-          /* Browser storage is optional. */
+    if (!draft.trim() || busy || workingAction) return;
+    await withSubmissionLock(submitting, async () => {
+      generation.current += 1;
+      setError('');
+      try {
+        const body = snapshotAndStop().trim();
+        setBusy(true);
+        let id = conversation;
+        if (!id) {
+          id = (await api<{ id: string }>('/conversations', {})).id;
+          setConversation(id);
+          try {
+            localStorage.setItem('smith-conversation', id);
+          } catch {
+            /* Browser storage is optional. */
+          }
         }
+        if (request.current?.body !== body)
+          request.current = { id: crypto.randomUUID(), body };
+        const value = await api<Snapshot>('/conversations/' + id + '/send', {
+          request_id: request.current.id,
+          body,
+          confirm_all: confirmAll,
+        });
+        accept(value);
+        setSentRequest(request.current.id);
+        setDraft((current) => (current.trim() === body ? '' : current));
+        request.current = null;
+      } catch (cause) {
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : 'Could not send; check the conversation before retrying.',
+        );
+        setBusy(false);
       }
-      if (request.current?.body !== body)
-        request.current = { id: crypto.randomUUID(), body };
-      const value = await api<Snapshot>('/conversations/' + id + '/send', {
-        request_id: request.current.id,
-        body,
-        confirm_all: confirmAll,
-      });
-      accept(value);
-      setSentRequest(request.current.id);
-      setDraft((current) => (current.trim() === body ? '' : current));
-      request.current = null;
-    } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : 'Could not send; check the conversation before retrying.',
-      );
-      setBusy(false);
-    } finally {
-      submitting.current = false;
-    }
+    });
   }
 
   async function stop() {
@@ -505,36 +512,20 @@ export function AssistantDock() {
             <textarea
               className="input"
               id="smith-message"
-              ref={textarea}
+              ref={inputRef}
               value={draft}
               maxLength={8000}
               placeholder="Ask Smith…"
               rows={3}
               onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (
-                  event.key === 'Enter' &&
-                  !event.shiftKey &&
-                  !event.nativeEvent.isComposing
-                ) {
-                  event.preventDefault();
-                  void send();
-                }
-              }}
+              onKeyDown={onKeyDown}
             />
             <div className="assistant-composer-actions">
               <DictationButton
-                ref={dictation}
+                ref={dictationRef}
                 value={draft}
                 onChange={setDraft}
-                onActiveChange={(active) => {
-                  setVoiceActive(active);
-                  if (active && textarea.current) {
-                    textarea.current.focus();
-                    const end = textarea.current.value.length;
-                    textarea.current.setSelectionRange(end, end);
-                  }
-                }}
+                onActiveChange={onActiveChange}
                 disabled={busy}
               />
               {busy ? (
@@ -545,18 +536,12 @@ export function AssistantDock() {
                 >
                   Stop
                 </button>
-              ) : voiceActive ? (
-                <span className="text-muted-sm">
-                  Enter to send · Shift+Enter for a new line
-                </span>
               ) : (
-                <button
+                <DictationSubmit
+                  active={voiceActive}
                   className="btn btn-secondary btn-sm"
-                  type="submit"
                   disabled={!draft.trim() || Boolean(workingAction)}
-                >
-                  Send
-                </button>
+                />
               )}
             </div>
           </form>
