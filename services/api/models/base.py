@@ -60,10 +60,10 @@ class BaseModel:
             cls.dynamic_update(row_id, clean)
 
     @classmethod
-    def destroy(cls, row_id: int) -> None:
+    def destroy(cls, row_id: int, *, conn: Connection | None = None) -> None:
         cls._validate_id(row_id)
-        with get_connection() as conn:
-            with conn.cursor() as cur:
+        with (get_connection() if conn is None else nullcontext(conn)) as connection:
+            with connection.cursor() as cur:
                 cur.execute(f"DELETE FROM {cls.table} WHERE id = %s", (row_id,))
 
     @classmethod

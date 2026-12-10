@@ -45,7 +45,7 @@ def test_create_attaches_default_config():
     job = _create("JOBTEST R Create")
     assert job["name"] == "JOBTEST R Create"
     assert len(job["configs"]) == 1
-    assert job["configs"][0]["device"] == "*"
+    assert job["configs"][0]["device"] == DEVICE_NAME
     assert job["configs"][0]["enabled"] is True
 
 

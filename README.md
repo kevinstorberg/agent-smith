@@ -554,6 +554,31 @@ Shell commands and LangGraph workflows run on a fixed interval, managed via the 
 additive (include) / subtractive (exclude) rules — a job only runs on a device its configs
 select.
 
+Configure the allowed devices on each job in **Jobs → job → Device permissions**.
+Device names match `DEVICE_NAME` in each computer's ignored `.env` exactly;
+there is no fixed device catalog or automatic hostname selection. Give every
+computer a distinct name, for example `DEVICE_NAME=laptop` and `DEVICE_NAME=desktop`.
+The job page shows the dashboard computer's current name and whether its rules
+allow automatic runs there. Computers that share the default `my-space` name
+cannot be distinguished by a device list.
+
+New jobs default to **This device**. Choose **Selected devices** and enter one
+name per line to create an allowed-device array, or choose **All devices**
+explicitly. An empty selected list allows no automatic runs. The same
+`device_scope` and `allowed_devices` inputs are available through REST and
+`job_create`; the array becomes the job's existing device configurations in one
+transaction, with no extra permission store.
+
+Existing jobs keep their current rules until you change them. To restrict an
+existing **All devices** rule, use **Edit device** to replace `*` with one exact
+name, then **Add device** for additional names. You can enable, disable, edit or
+remove individual rules without deleting a job or its execution history.
+Repository and exclusion rules are preserved. Disabling an include rule removes
+that permission; disabling an exclusion removes that restriction. Automatic
+starts recheck the current rules before recording an execution, so a stale
+scheduler poll cannot bypass a completed permission change; a run admitted before
+the change may finish normally.
+
 A pure-asyncio scheduler runs inside the dashboard process (started in the app lifespan): it
 polls for due jobs, executes commands in subprocesses or graphs in-process with a timeout,
 and records every run in `job_executions` (status, timing, output/error, exit code). Executions left
@@ -574,8 +599,10 @@ processed with **Run Now**. Apply the additive migration with
 scheduler instance with the updated code before relying on the pause control. Existing
 jobs default to automatic runs enabled.
 
-Tune `JOB_POLL_INTERVAL`, `JOB_DEFAULT_TIMEOUT`, and `JOB_MAX_OUTPUT_BYTES` in your
-environment's `.env.*` file.
+Tune `JOB_POLL_INTERVAL`, `JOB_DEFAULT_TIMEOUT`, and `JOB_MAX_OUTPUT_BYTES` in `.env`.
+Restart the dashboard after changing `DEVICE_NAME`; saved job permissions take
+effect without restarting. Pinecone usage collection is a separate startup
+worker controlled by `PINECONE_COSTS_ENABLED` in each device's `.env`.
 
 ## Meeting Context
 
@@ -647,11 +674,12 @@ Create **two jobs** through **Jobs → New Job**, selecting **Graph** as the job
 
 | Name | Graph preset | Graph inputs | Run every | Timeout | Run on |
 | --- | --- | --- | --- | --- | --- |
-| Meetings | `meeting_ingest` | `{}` | 15 minutes | 600 seconds | All devices |
-| Personas | `persona` | `{}` | 15 minutes | 600 seconds | All devices |
+| Meetings | `meeting_ingest` | `{}` | 15 minutes | 600 seconds | This device |
+| Personas | `persona` | `{}` | 15 minutes | 600 seconds | This device |
 
 Existing installations with a meeting job must add the persona job separately; jobs are
-not created automatically. Both graph presets default to a 600-second timeout and all devices.
+not created automatically. Both graph presets default to a 600-second timeout and this device;
+use Selected devices to allow additional DEVICE_NAME values.
 Each running Agent Smith instance imports its configured connections into the shared database. Stable provider/account
 identities, per-account claims and upserts prevent duplicate records when devices overlap.
 Existing deployment configs remain visible in job details. Use **Run Now** for an immediate

@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
+from services.config import DEVICE_NAME
 from services.jobs.models.job import list_jobs
 from services.jobs.service import create_job_with_default_config
 from tests.conftest import jobs_cleanup
@@ -21,13 +22,13 @@ def test_create_attaches_one_default_config():
     from services.jobs.models.config import list_configs
     configs = list_configs(job_id)
     assert len(configs) == 1
-    assert configs[0]["device"] == "*" and configs[0]["enabled"] is True
+    assert configs[0]["device"] == DEVICE_NAME and configs[0]["enabled"] is True
 
 
-def test_create_trims_selected_device_before_persistence():
+def test_create_persists_the_exact_selected_device():
     job_id = create_job_with_default_config(
         name="JOBTEST Svc Device", schedule_config={"minutes": 5},
-        input_params={"command": "echo x"}, device="  workstation  ",
+        input_params={"command": "echo x"}, device="workstation",
     )
     from services.jobs.models.config import list_configs
 
@@ -35,7 +36,7 @@ def test_create_trims_selected_device_before_persistence():
     assert len(configs) == 1 and configs[0]["device"] == "workstation"
 
 
-@pytest.mark.parametrize("device", [None, 12, "", "   ", "x" * 101])
+@pytest.mark.parametrize("device", [12, "", "   ", "  workstation  ", "x" * 101])
 def test_create_rejects_invalid_device_before_opening_transaction(device):
     with patch("services.jobs.service.get_connection") as connection:
         with pytest.raises(ValueError, match="Job device"):

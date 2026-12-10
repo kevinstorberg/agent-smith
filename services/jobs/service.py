@@ -1,13 +1,13 @@
 """Service-layer helpers for background jobs (the management boundary).
 
-Creating a job here also creates one deployment config, defaulting to '*'/'*'
-so the job runs everywhere. Callers can select the initial device scope without
+Creating a job here also creates its device configurations in one transaction.
+New jobs default to the local device. Callers can select multiple devices without
 exposing a globally scheduled job between separate requests. The
 underlying model (``services.jobs.models.job.create_job``) stays pure and does
 not create configs on its own.
 
-Both inserts run in a single transaction so a job can never be committed without
-its default config (which would leave it unschedulable forever).
+The job and its selected device configs commit together. An explicitly empty
+list leaves automatic runs disabled until a device is added.
 """
 
 from __future__ import annotations
@@ -15,6 +15,8 @@ from __future__ import annotations
 import math
 
 from services.db import get_connection
+from services.config import DEVICE_NAME
+from services.jobs.devices import validate_device, validate_devices
 from services.jobs.models.config import JobConfigModel
 from services.jobs.models.job import BackgroundJobModel
 
@@ -126,13 +128,14 @@ def create_job_with_default_config(
     input_params: dict | None = None,
     description: str | None = None,
     *,
-    device: str = "*",
+    device: str | None = None,
+    devices: list[str] | None = None,
 ) -> int:
-    if not isinstance(device, str) or not 1 <= len(device.strip()) <= 100:
-        raise ValueError(
-            "Job device must be a nonblank string of at most 100 characters"
-        )
-    device = device.strip()
+    if devices is not None and device is not None:
+        raise ValueError("Specify devices or device, not both")
+    selected = validate_devices(devices, allow_all=True) if devices is not None else [
+        validate_device(DEVICE_NAME if device is None else device)
+    ]
     with get_connection() as conn:
         job_id = BackgroundJobModel.create(
             name=name,
@@ -141,12 +144,13 @@ def create_job_with_default_config(
             description=description,
             conn=conn,
         )
-        JobConfigModel.create(
-            job_id=job_id,
-            device=device,
-            repo="*",
-            enabled=True,
-            exclude=False,
-            conn=conn,
-        )
+        for device_name in selected:
+            JobConfigModel.create(
+                job_id=job_id,
+                device=device_name,
+                repo="*",
+                enabled=True,
+                exclude=False,
+                conn=conn,
+            )
     return job_id

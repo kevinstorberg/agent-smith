@@ -117,7 +117,7 @@ describe('JobDetailPage', () => {
       expect(screen.getByLabelText('Graph')).toHaveValue('persona');
       expect(screen.getByLabelText('Graph inputs (JSON)')).toHaveValue('{}');
       expect(screen.getByLabelText('Timeout (seconds)')).toHaveValue(600);
-      expect(screen.getByLabelText('Run on')).toHaveValue('all_devices');
+      expect(screen.getByLabelText('Run on')).toHaveValue('this_device');
       fireEvent.change(screen.getByPlaceholderText('Job name'), {
         target: { value: 'My persona schedule' },
       });
@@ -183,6 +183,7 @@ describe('JobDetailPage', () => {
           schedule_config: { minutes: 5 },
           input_params: { command: 'echo done' },
           description: null,
+          device_scope: 'this_device',
         });
       });
       await waitFor(() => {
@@ -193,7 +194,7 @@ describe('JobDetailPage', () => {
     });
 
     it.each(['meeting_ingest', 'persona'])(
-      'creates an all-connections %s schedule on all devices by default',
+      'creates an all-connections %s schedule on this device by default',
       async (graph) => {
         renderWithProviders(<JobDetailPage />);
         fireEvent.change(screen.getByPlaceholderText('Job name'), {
@@ -208,7 +209,7 @@ describe('JobDetailPage', () => {
         fireEvent.change(screen.getByLabelText('Run every'), {
           target: { value: '15' },
         });
-        expect(screen.getByLabelText('Run on')).toHaveValue('all_devices');
+        expect(screen.getByLabelText('Run on')).toHaveValue('this_device');
         fireEvent.click(screen.getByText('Save'));
 
         await waitFor(() =>
@@ -217,6 +218,7 @@ describe('JobDetailPage', () => {
             schedule_config: { minutes: 15 },
             input_params: { graph_type: graph, graph_inputs: {}, timeout: 600 },
             description: null,
+            device_scope: 'this_device',
           }),
         );
       },

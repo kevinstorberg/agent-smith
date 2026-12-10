@@ -18,6 +18,8 @@ import { validators } from '../utils/validation';
 import { formatSchedule } from '../utils/schedule';
 import { useApiRead } from '../hooks/useApiRead';
 import { JobScheduleButton } from '../components/JobScheduleButton';
+import { ConfigForm } from '../components/ConfigForm';
+import { useJobConfigs } from '../hooks/useJobConfigs';
 import { SortableHeader } from '../components/table/SortableHeader';
 import { useLocalTableSort } from '../hooks/useLocalTableSort';
 import type { LocalSortColumn } from '../utils/localTableSorting';
@@ -127,10 +129,11 @@ function JobDetail({ id }: { id?: string }) {
       : null;
   const [execRefresh, setExecRefresh] = useState(0);
   const [graphInputsText, setGraphInputsText] = useState<string | null>(null);
-  const [deviceScope, setDeviceScope] = useState<'all_devices' | 'this_device'>(
-    'all_devices',
-  );
-  const [deviceScopeTouched, setDeviceScopeTouched] = useState(false);
+  const [deviceScope, setDeviceScope] = useState<
+    'all_devices' | 'this_device' | 'selected_devices'
+  >('this_device');
+  const [allowedDevices, setAllowedDevices] = useState('');
+  const [configBusy, setConfigBusy] = useState(false);
 
   const {
     editing,
@@ -154,7 +157,6 @@ function JobDetail({ id }: { id?: string }) {
         graph_inputs: {},
         timeout: 600,
       });
-      setDeviceScope('all_devices');
     }
   }, [personaPreset, setEditValue]);
 
@@ -194,6 +196,26 @@ function JobDetail({ id }: { id?: string }) {
     );
     loadJob({ showLoading: false });
   };
+  const deviceConfigs = useJobConfigs({
+    job,
+    onBusyChange: (busy) => {
+      if (busy) readVersion.current += 1;
+      setConfigBusy(busy);
+    },
+    onChanged: (update) => {
+      readVersion.current += 1;
+      setJob((current) =>
+        current
+          ? {
+              ...current,
+              configs: update(current.configs ?? []),
+              runs_on_device: undefined,
+            }
+          : current,
+      );
+      void loadJob({ showLoading: false });
+    },
+  });
 
   useEffect(() => {
     loadJob();
@@ -270,7 +292,8 @@ function JobDetail({ id }: { id?: string }) {
       !saving &&
       !runNowMutation.loading &&
       !updateMutation.loading &&
-      !deleteMutation.loading,
+      !deleteMutation.loading &&
+      !configBusy,
   });
   usePolling(() => exec.refresh({ showLoading: false }), {
     enabled:
@@ -300,8 +323,6 @@ function JobDetail({ id }: { id?: string }) {
     }
     setEditValue('input_params', params);
     setGraphInputsText(null);
-    if (isNew && !deviceScopeTouched)
-      setDeviceScope(type === 'graph' ? 'this_device' : 'all_devices');
   };
 
   const changeGraph = (graph: string) => {
@@ -313,9 +334,6 @@ function JobDetail({ id }: { id?: string }) {
     if (isNew && meetingGraph && Number(params.timeout ?? 300) < 600)
       params.timeout = 600;
     setEditValue('input_params', params);
-    if (isNew && !deviceScopeTouched) {
-      setDeviceScope(meetingGraph ? 'all_devices' : 'this_device');
-    }
   };
 
   const save = async () => {
@@ -387,8 +405,13 @@ function JobDetail({ id }: { id?: string }) {
           schedule_config,
           input_params,
           description,
-          ...(deviceScope === 'this_device'
-            ? { device_scope: deviceScope }
+          device_scope: deviceScope,
+          ...(deviceScope === 'selected_devices'
+            ? {
+                allowed_devices: allowedDevices
+                  .split(/\r?\n/)
+                  .filter((name) => name !== ''),
+              }
             : {}),
         });
       } else {
@@ -429,6 +452,7 @@ function JobDetail({ id }: { id?: string }) {
         backTo={{ label: 'jobs', path: '/jobs' }}
         editing={editing}
         saving={saving}
+        disabled={configBusy || deviceConfigs.editing}
         onEdit={() => {
           setGraphInputsText(null);
           if (job) startEdit(job);
@@ -657,10 +681,10 @@ function JobDetail({ id }: { id?: string }) {
                 value={deviceScope}
                 onChange={(e) => {
                   setDeviceScope(e.target.value as typeof deviceScope);
-                  setDeviceScopeTouched(true);
                 }}
               >
                 <option value="this_device">This device</option>
+                <option value="selected_devices">Selected devices</option>
                 <option value="all_devices">All devices</option>
               </select>
               <p
@@ -670,8 +694,31 @@ function JobDetail({ id }: { id?: string }) {
                   marginTop: 6,
                 }}
               >
-                This device is the computer running the dashboard.
+                This device is the computer running the dashboard. Names match
+                DEVICE_NAME in each computer's .env file exactly.
               </p>
+              {deviceScope === 'selected_devices' && (
+                <>
+                  <label
+                    className="form-label detail-field-label"
+                    htmlFor="job-allowed-devices"
+                  >
+                    Allowed devices
+                  </label>
+                  <textarea
+                    id="job-allowed-devices"
+                    className="input"
+                    rows={3}
+                    value={allowedDevices}
+                    onChange={(event) => setAllowedDevices(event.target.value)}
+                    placeholder={'laptop\ndesktop'}
+                  />
+                  <p className="text-muted-sm">
+                    One device name per line; leave empty to allow no automatic
+                    runs.
+                  </p>
+                </>
+              )}
             </>
           )}
 
@@ -705,13 +752,16 @@ function JobDetail({ id }: { id?: string }) {
                 job={job}
                 onChanged={schedulingChanged}
                 disabled={
-                  saving || updateMutation.loading || deleteMutation.loading
+                  saving ||
+                  configBusy ||
+                  updateMutation.loading ||
+                  deleteMutation.loading
                 }
               />
               <button
                 className="btn btn-primary"
                 onClick={() => runNowMutation.mutate()}
-                disabled={runNowMutation.loading}
+                disabled={runNowMutation.loading || configBusy}
               >
                 {runNowMutation.loading ? 'Running...' : 'Run Now'}
               </button>
@@ -775,9 +825,54 @@ function JobDetail({ id }: { id?: string }) {
                 </>
               )}
 
-              <label className="form-label detail-field-label">
-                Configs (device / repo scoping)
-              </label>
+              <h3 className="form-label detail-field-label">
+                Device permissions
+              </h3>
+              <p className="text-muted-sm">
+                Names match DEVICE_NAME in each device's .env file exactly; *
+                allows all devices. Add a configuration for each allowed device.
+              </p>
+              {job.device_name && (
+                <p style={{ overflowWrap: 'anywhere' }}>
+                  This device: <strong>{job.device_name}</strong>.{' '}
+                  {job.runs_on_device === undefined
+                    ? 'Checking permissions…'
+                    : job.runs_on_device
+                      ? 'Automatic runs are allowed on this device.'
+                      : 'Automatic runs are disabled on this device.'}
+                </p>
+              )}
+              {job.device_name === 'my-space' && (
+                <p className="text-muted-sm">
+                  Give each computer a distinct DEVICE_NAME; the default
+                  my-space cannot distinguish computers.
+                </p>
+              )}
+              <p className="text-muted-sm">
+                These permissions control automatic runs. Run Now still runs
+                manually on this device.
+              </p>
+              <p className="text-muted-sm">
+                Exclude rules block matching repositories; disabling an
+                exclusion removes that restriction.
+              </p>
+              {job.configs?.some(
+                (config) =>
+                  config.enabled && !config.exclude && config.device === '*',
+              ) && (
+                <p className="text-muted-sm">
+                  All devices is enabled. Edit or disable that rule before
+                  adding a restricted device list.
+                </p>
+              )}
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={configBusy || deviceConfigs.editing}
+                onClick={deviceConfigs.add}
+              >
+                Add device
+              </button>
               <div
                 className="job-config-table-region"
                 role="region"
@@ -818,27 +913,87 @@ function JobDetail({ id }: { id?: string }) {
                       >
                         Exclude
                       </SortableHeader>
+                      <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {configs.items.map((c) => (
-                      <tr key={c.id}>
-                        <td>{c.device}</td>
-                        <td>{c.repo}</td>
-                        <td>{c.enabled ? 'Yes' : 'No'}</td>
-                        <td>{c.exclude ? 'Yes' : 'No'}</td>
-                      </tr>
-                    ))}
+                    {configs.items.map((c) => {
+                      const rule = `${c.exclude ? 'exclusion' : 'permission'} for ${c.device} in ${c.repo}`;
+                      return (
+                        <tr key={c.id}>
+                          <td>{c.device === '*' ? 'All devices' : c.device}</td>
+                          <td>{c.repo}</td>
+                          <td>{c.enabled ? 'Yes' : 'No'}</td>
+                          <td>{c.exclude ? 'Yes' : 'No'}</td>
+                          <td>
+                            <div className="flex-wrap">
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                disabled={configBusy || deviceConfigs.editing}
+                                aria-label={`Edit ${rule}`}
+                                onClick={() => deviceConfigs.edit(c)}
+                              >
+                                Edit device
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                disabled={configBusy || deviceConfigs.editing}
+                                aria-label={`${c.enabled ? 'Disable' : 'Enable'} ${rule}`}
+                                onClick={() => deviceConfigs.toggle(c)}
+                              >
+                                {c.enabled ? 'Disable' : 'Enable'}
+                                {c.exclude ? ' exclusion' : ''}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                disabled={configBusy || deviceConfigs.editing}
+                                aria-label={`Remove ${rule}`}
+                                onClick={() => deviceConfigs.remove(c)}
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                     {(job.configs ?? []).length === 0 && (
                       <tr>
-                        <td colSpan={4} className="loading">
-                          No configs
+                        <td colSpan={5} className="loading">
+                          No devices allowed
                         </td>
                       </tr>
                     )}
                   </tbody>
                 </table>
               </div>
+              {deviceConfigs.editing && (
+                <ConfigForm
+                  title="Device permission"
+                  repoValidation={(value) =>
+                    value.trim() ? null : 'Enter a repository name or *.'
+                  }
+                  {...deviceConfigs.values}
+                  saving={deviceConfigs.saving}
+                  onDeviceChange={(value) =>
+                    deviceConfigs.setValue('device', value)
+                  }
+                  onRepoChange={(value) =>
+                    deviceConfigs.setValue('repo', value)
+                  }
+                  onEnabledChange={(value) =>
+                    deviceConfigs.setValue('enabled', value)
+                  }
+                  onExcludeChange={(value) =>
+                    deviceConfigs.setValue('exclude', value)
+                  }
+                  onSave={deviceConfigs.save}
+                  onCancel={deviceConfigs.cancel}
+                />
+              )}
             </div>
           )}
 

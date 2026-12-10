@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from services.api.models.base import BaseModel
+from services.config import DEVICE_NAME
 from services.api.routers import jobs as router_module
 from services.db import get_connection
 from services.jobs import scheduler as scheduler_module, server
@@ -59,7 +60,8 @@ def test_scheduling_patch_is_narrow_and_keeps_other_jobs_and_configs(client):
     acknowledged = response.json()
     assert acknowledged["schedule_enabled"] is False and acknowledged["configs"] == configs
     assert acknowledged["version"] == selected["version"] + 1
-    ignored = {"schedule_enabled", "version", "updated_at", "configs"}
+    assert acknowledged["device_name"] == DEVICE_NAME and acknowledged["runs_on_device"] is True
+    ignored = {"schedule_enabled", "version", "updated_at", "configs", "device_name", "runs_on_device"}
     assert {key: value for key, value in acknowledged.items() if key not in ignored} == {
         key: value for key, value in selected.items() if key not in ignored}
     assert get_job(other["id"]) == other and list_configs(selected["id"]) == configs

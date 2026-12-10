@@ -39,6 +39,7 @@ from services.jobs.models.execution import (
     reconcile_running_executions,
 )
 from services.jobs.models.job import list_jobs
+from services.jobs.devices import validate_device
 from services.jobs.schedule import parse_interval
 from services.jobs.scoping import job_runs_on_device
 from services.observability import (
@@ -138,7 +139,7 @@ def _record_cancelled(exec_id: int, start: float, output: str = "") -> None:
     complete_execution(exec_id, status="interrupted", result=result)
 
 
-async def execute_job(job: dict, *, automatic: bool = False) -> dict:
+async def execute_job(job: dict, *, automatic: bool = False, device: str | None = None) -> dict:
     """Run a job once, recording a ``job_executions`` row.
 
     A job is either a shell command or an in-process graph run (see module
@@ -152,7 +153,7 @@ async def execute_job(job: dict, *, automatic: bool = False) -> dict:
     command = params.get("command")
     graph_type = params.get("graph_type")
     exec_id = await asyncio.to_thread(
-        create_execution, job_id=job_id, status="running", automatic=automatic
+        create_execution, job_id=job_id, status="running", automatic=automatic, device=device
     )
     if exec_id is None:
         if automatic:
@@ -335,6 +336,7 @@ class JobScheduler:
             poll_interval if poll_interval is not None else JOB_POLL_INTERVAL
         )
         self.device_name = device_name if device_name is not None else DEVICE_NAME
+        validate_device(self.device_name, allow_all=False)
         self._next_run: dict[int, datetime] = {}
         self._task: asyncio.Task | None = None
         self._stopped = asyncio.Event()
@@ -411,7 +413,7 @@ class JobScheduler:
             return
         self._running.add(job_id)
         task = asyncio.create_task(
-            execute_job(job, automatic=True), name=f"job-{job_id}"
+            execute_job(job, automatic=True, device=self.device_name), name=f"job-{job_id}"
         )
         self._inflight.add(task)
 

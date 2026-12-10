@@ -46,3 +46,13 @@ def job_targets(configs: list[dict], device_name: str) -> list[str]:
 def job_runs_on_device(job_id: int, device_name: str) -> bool:
     """Whether the job has at least one in-scope target on this device."""
     return bool(resolve_job_targets(job_id, device_name))
+
+
+def with_device_status(job: dict, device_name: str, *, configs: list[dict] | None = None) -> dict:
+    configs = list_configs(job["id"]) if configs is None else configs
+    return {
+        **job,
+        "configs": configs,
+        "device_name": device_name,
+        "runs_on_device": bool(job_targets(configs, device_name)),
+    }
