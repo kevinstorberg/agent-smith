@@ -68,6 +68,17 @@ export const test = base.extend<{ fixtureAPI: OfflineAPI }>({
       });
     };
     register('GET', '/api/memory/config', offsetMemoryConfig);
+    register('GET', '/api/action-item-proposals/counts', {
+      pending: 0,
+      approved: 0,
+      rejected: 0,
+      superseded: 0,
+    });
+    register('GET', '/api/proposals/counts', {
+      pending: 0,
+      approved: 0,
+      rejected: 0,
+    });
     const requests: NetworkEntry[] = [];
     const violations: NetworkEntry[] = [];
     const expectedBlocks = new Set<string>();

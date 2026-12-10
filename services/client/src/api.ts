@@ -2111,7 +2111,8 @@ export const api = {
       if (status) params.status = status;
       return get<Paginated<Proposal>>('/proposals', params);
     },
-    counts: () => get<ProposalCounts>('/proposals/counts'),
+    counts: () =>
+      get<ProposalCounts>('/proposals/counts', undefined, HARNESS_TIMEOUT_MS),
     get: (id: number) => get<Proposal>(`/proposals/${id}`),
     approve: (id: number) => post<Proposal>(`/proposals/${id}/approve`, {}),
     reject: (id: number) => post<Proposal>(`/proposals/${id}/reject`, {}),

@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation } from 'react-router';
 import { api } from '../api';
 import { TYPE_PATHS } from '../constants';
 import { useNotification } from '../context/useNotification';
+import { usePendingProposalCount } from '../hooks/usePendingProposalCount';
 
 const NAV_SECTIONS = [
   {
@@ -83,8 +84,27 @@ function navClass({ isActive }: { isActive: boolean }): string {
   return `sidebar-link${isActive ? ' active' : ''}`;
 }
 
+function proposalCountDescription({
+  count,
+  error,
+}: ReturnType<typeof usePendingProposalCount>): string {
+  if (count === null)
+    return error
+      ? 'Pending proposal count unavailable'
+      : 'Loading pending proposals';
+  return `${count} pending proposal${count === 1 ? '' : 's'}${error ? '; count may be out of date' : ''}`;
+}
+
 export function Sidebar() {
   const { pathname } = useLocation();
+  const actionItemCount = usePendingProposalCount(
+    api.actionItemProposals.counts,
+  );
+  const harnessCount = usePendingProposalCount(api.proposals.counts);
+  const proposalCounts: Partial<Record<string, typeof actionItemCount>> = {
+    '/action-items/proposals': actionItemCount,
+    '/proposals': harnessCount,
+  };
   const harnessType = Object.keys(TYPE_PATHS).find((type) =>
     containsRoute(pathname, `/harness/${type}`),
   );
@@ -259,16 +279,45 @@ export function Sidebar() {
               >
                 {[...section.links]
                   .sort((left, right) => left.label.localeCompare(right.label))
-                  .map((link) =>
-                    activeAlias === link.path ? (
+                  .map((link) => {
+                    const pending = proposalCounts[link.path];
+                    const description = pending
+                      ? proposalCountDescription(pending)
+                      : undefined;
+                    const descriptionId = pending
+                      ? `sidebar-count-${link.path.replaceAll('/', '-')}`
+                      : undefined;
+                    const label = (
+                      <>
+                        <span className="sidebar-link-label">{link.label}</span>
+                        {pending &&
+                          pending.count !== null &&
+                          pending.count > 0 && (
+                            <span
+                              className="sidebar-proposal-count"
+                              aria-hidden="true"
+                            >
+                              {pending.count}
+                            </span>
+                          )}
+                        {description && (
+                          <span id={descriptionId} hidden>
+                            {description}
+                          </span>
+                        )}
+                      </>
+                    );
+                    return activeAlias === link.path ? (
                       <Link
                         key={link.path}
                         to={link.path}
                         onClick={followNavigation}
                         className={navClass({ isActive: true })}
                         aria-current="page"
+                        aria-describedby={descriptionId}
+                        title={description}
                       >
-                        {link.label}
+                        {label}
                       </Link>
                     ) : (
                       <NavLink
@@ -280,11 +329,13 @@ export function Sidebar() {
                         }
                         onClick={followNavigation}
                         className={navClass}
+                        aria-describedby={descriptionId}
+                        title={description}
                       >
-                        {link.label}
+                        {label}
                       </NavLink>
-                    ),
-                  )}
+                    );
+                  })}
               </div>
             </section>
           ))}

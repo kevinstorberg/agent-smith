@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../api';
 import type { Proposal } from '../api';
 import { useNotification } from '../context/useNotification';
+import { usePageRefresh } from '../context/usePageRefresh';
 import { StatusBadge } from '../components/StatusBadge';
 import { usePolling } from '../hooks/usePolling';
 import { usePageLifetime } from '../hooks/usePageLifetime';
@@ -41,6 +42,7 @@ export function ProposalDetailPage() {
   const navigate = useNavigate();
   const isCurrent = usePageLifetime();
   const { notify } = useNotification();
+  const { refreshPage } = usePageRefresh();
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -92,6 +94,7 @@ export function ProposalDetailPage() {
       );
       load();
     } finally {
+      refreshPage();
       setBusy(false);
     }
   }
@@ -103,6 +106,7 @@ export function ProposalDetailPage() {
       await api.proposals.remove(Number(id));
       if (isCurrent()) navigate('/proposals');
     } finally {
+      refreshPage();
       setBusy(false);
     }
   }

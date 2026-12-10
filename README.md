@@ -736,6 +736,10 @@ Action Item proposals have independent review records in `action_item_proposals`
 own `/api/action-item-proposals` endpoints and `/action-items/proposals` screens. Harness
 and job improvement proposals remain in their separate Operations review queue.
 
+Red badges beside **Proposed action items** and Operations **Proposals** show pending
+review counts. They disappear at zero; opening a page does not clear proposals.
+Counts refresh after reviews and every 15 seconds while the app is visible.
+
 Before upgrading to the independent review schema, stop all application instances that can
 generate or decide proposals, then apply the migration through the confirmed database workflow
 and start the updated application. Active generation leases must expire before migration.

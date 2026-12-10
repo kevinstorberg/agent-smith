@@ -5,10 +5,13 @@ import {
   fireEvent,
   waitFor,
   within,
+  act,
 } from '@testing-library/react';
 import { MemoryRouter, useNavigate } from 'react-router';
 import userEvent from '@testing-library/user-event';
 import { Sidebar } from '../Sidebar';
+import { PageRefreshProvider } from '../../context/PageRefreshContext';
+import { usePageRefresh } from '../../context/usePageRefresh';
 
 declare const jsdom: { window: { localStorage: Storage } };
 
@@ -20,6 +23,8 @@ vi.mock('../../api', () => ({
       sync: vi.fn(),
       unsync: vi.fn(),
     },
+    actionItemProposals: { counts: vi.fn() },
+    proposals: { counts: vi.fn() },
   },
 }));
 
@@ -39,6 +44,15 @@ function renderSidebar(path = '/') {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(api.actionItemProposals.counts).mockReset().mockResolvedValue({
+    pending: 0,
+    approved: 22,
+    rejected: 89,
+    superseded: 5,
+  });
+  vi.mocked(api.proposals.counts)
+    .mockReset()
+    .mockResolvedValue({ pending: 0, approved: 12, rejected: 81 });
   // Node's experimental global storage must not shadow the jsdom browser store.
   vi.stubGlobal('localStorage', jsdom.window.localStorage);
   window.localStorage.clear();
@@ -49,6 +63,136 @@ afterEach(() => {
 });
 
 describe('Sidebar', () => {
+  it('shows independent pending totals while keeping navigation names unchanged', async () => {
+    vi.mocked(api.actionItemProposals.counts).mockResolvedValue({
+      pending: 3,
+      approved: 22,
+      rejected: 89,
+      superseded: 5,
+    });
+    vi.mocked(api.proposals.counts).mockResolvedValue({
+      pending: 7,
+      approved: 12,
+      rejected: 81,
+    });
+    renderSidebar('/action-items/proposals');
+    const actionLink = screen.getByRole('link', {
+      name: 'Proposed action items',
+    });
+    const harnessLink = screen.getByRole('link', {
+      name: 'Proposals',
+    });
+    await waitFor(() =>
+      expect(actionLink).toHaveAccessibleDescription('3 pending proposals'),
+    );
+    expect(within(actionLink).getByText('3')).toHaveClass(
+      'sidebar-proposal-count',
+    );
+    expect(harnessLink).toHaveAccessibleDescription('7 pending proposals');
+    expect(within(harnessLink).getByText('7')).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
+    await fireEvent.click(harnessLink);
+    expect(within(actionLink).getByText('3')).toBeInTheDocument();
+    expect(within(harnessLink).getByText('7')).toBeInTheDocument();
+  });
+
+  it('hides confirmed zero totals even when resolved proposals exist', async () => {
+    renderSidebar();
+    await waitFor(() =>
+      expect(
+        screen.getByRole('link', { name: 'Proposals' }),
+      ).toHaveAccessibleDescription('0 pending proposals'),
+    );
+    expect(document.querySelectorAll('.sidebar-proposal-count')).toHaveLength(
+      0,
+    );
+  });
+
+  it('refreshes after shared invalidation and preserves the last count on failed reads', async () => {
+    function Refresh() {
+      const { refreshPage } = usePageRefresh();
+      return <button onClick={refreshPage}>Refresh counts</button>;
+    }
+    vi.mocked(api.proposals.counts)
+      .mockResolvedValueOnce({ pending: 4, approved: 0, rejected: 0 })
+      .mockRejectedValueOnce(new Error('Offline'))
+      .mockResolvedValue({ pending: 0, approved: 4, rejected: 0 });
+    render(
+      <MemoryRouter>
+        <PageRefreshProvider>
+          <Sidebar />
+          <Refresh />
+        </PageRefreshProvider>
+      </MemoryRouter>,
+    );
+    const link = screen.getByRole('link', { name: 'Proposals' });
+    await waitFor(() =>
+      expect(link).toHaveAccessibleDescription('4 pending proposals'),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh counts' }));
+    await waitFor(() =>
+      expect(link).toHaveAccessibleDescription(
+        '4 pending proposals; count may be out of date',
+      ),
+    );
+    expect(within(link).getByText('4')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh counts' }));
+    await waitFor(() =>
+      expect(link).toHaveAccessibleDescription('0 pending proposals'),
+    );
+    expect(link.querySelector('.sidebar-proposal-count')).toBeNull();
+  });
+
+  it.each([-1, 1.5, NaN, Number.MAX_SAFE_INTEGER + 1, undefined])(
+    'does not invent a zero badge from an invalid count (%s)',
+    async (pending) => {
+      vi.mocked(api.proposals.counts).mockResolvedValue({
+        pending,
+        approved: 0,
+        rejected: 0,
+      } as Awaited<ReturnType<typeof api.proposals.counts>>);
+      renderSidebar();
+      await waitFor(() =>
+        expect(
+          screen.getByRole('link', { name: 'Proposals' }),
+        ).toHaveAccessibleDescription('Pending proposal count unavailable'),
+      );
+      expect(document.querySelectorAll('.sidebar-proposal-count')).toHaveLength(
+        0,
+      );
+    },
+  );
+
+  it('polls for new proposals and pauses reads while hidden', async () => {
+    vi.useFakeTimers();
+    try {
+      renderSidebar();
+      await act(async () => {});
+      vi.mocked(api.proposals.counts).mockResolvedValue({
+        pending: 2,
+        approved: 0,
+        rejected: 0,
+      });
+      await act(() => vi.advanceTimersByTimeAsync(15_000));
+      expect(
+        screen.getByRole('link', { name: 'Proposals' }),
+      ).toHaveAccessibleDescription('2 pending proposals');
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      fireEvent(document, new Event('visibilitychange'));
+      const calls = vi.mocked(api.proposals.counts).mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(45_000));
+      expect(api.proposals.counts).toHaveBeenCalledTimes(calls);
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+      fireEvent(document, new Event('visibilitychange'));
+      await act(async () => {});
+      expect(api.proposals.counts).toHaveBeenCalledTimes(calls + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('renders title', () => {
     renderSidebar();
     expect(screen.getByText('Agent Smith')).toBeInTheDocument();
@@ -101,7 +245,7 @@ describe('Sidebar', () => {
     const sections = screen.getAllByRole('region').map((section) =>
       within(section)
         .queryAllByRole('link')
-        .map((link) => link.textContent),
+        .map((link) => link.querySelector('.sidebar-link-label')?.textContent),
     );
     expect(sections).toEqual([
       [

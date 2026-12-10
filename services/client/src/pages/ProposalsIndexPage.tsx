@@ -8,6 +8,7 @@ import { DateCell } from '../components/table';
 import { ScrollableTable } from '../components/ScrollableTable';
 import { SortableHeader } from '../components/table/SortableHeader';
 import { useNotification } from '../context/useNotification';
+import { usePageRefresh } from '../context/usePageRefresh';
 import { usePagination } from '../hooks/usePagination';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { usePolling } from '../hooks/usePolling';
@@ -24,6 +25,7 @@ export function ProposalsIndexPage() {
   const [generating, setGenerating] = useState(false);
   const navigate = useNavigate();
   const { notify } = useNotification();
+  const { refreshPage } = usePageRefresh();
 
   const [busyIds, setBusyIds] = useState<Set<number>>(new Set());
   const {
@@ -101,6 +103,7 @@ export function ProposalsIndexPage() {
           'error',
         );
     } finally {
+      refreshPage();
       if (mounted.current)
         setBusyIds((prev) => {
           const next = new Set(prev);
