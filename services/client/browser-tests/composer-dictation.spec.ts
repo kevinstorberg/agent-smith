@@ -231,3 +231,51 @@ test('Available native speech constructor initializes without activating a micro
     page.getByRole('button', { name: 'Start dictation' }),
   ).toBeEnabled();
 });
+
+for (const target of ['chat', 'news-feed'] as const) {
+  test(`${target} submits speech arriving immediately before Enter without waiting for React`, async ({
+    page,
+    fixtureAPI,
+  }) => {
+    await fakeSpeech(page);
+    const room = chatRoom();
+    const endpoint =
+      target === 'chat' ? '/api/chat/1/messages' : '/api/news-feed';
+    if (target === 'chat') {
+      fixtureAPI.get('/api/chat', { items: [room], total: 1 });
+      fixtureAPI.get('/api/chat/config', { participants: [] });
+      fixtureAPI.get(endpoint, chatPage(room, []));
+    } else fixtureAPI.get(endpoint, emptyFeed);
+    let sends = 0;
+    fixtureAPI.mock('POST', endpoint, ({ request }: APIRequest) => {
+      sends++;
+      expect(request.postDataJSON().body).toBe(
+        'Speech arriving just before Enter',
+      );
+      return {
+        id: 1,
+        room_id: 1,
+        author: 'user',
+        ...request.postDataJSON(),
+        created_at: room.created_at,
+      };
+    });
+    await page.goto('/' + target);
+    const input = page.getByRole('textbox', {
+      name: target === 'chat' ? 'Message' : 'Update',
+      exact: true,
+    });
+    await page
+      .getByRole('button', { name: 'Start dictation', exact: true })
+      .click();
+    await speak(page, 'Speech arriving just before Enter', false);
+    await input.press('Enter');
+    await expect.poll(() => sends).toBe(1);
+    await expect(input).toHaveValue('');
+    expect(
+      await page.evaluate(() => (window as VoiceWindow).testRecognitionAborted),
+    ).toBe(true);
+    await input.press('Enter');
+    expect(sends).toBe(1);
+  });
+}

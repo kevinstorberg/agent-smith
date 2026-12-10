@@ -47,7 +47,7 @@ class Runtime:
         task.add_done_callback(done)
 
     async def send(self, conversation_id, request_id, body, confirm_all, callback_url):
-        await asyncio.to_thread(store.snapshot, conversation_id)
+        await asyncio.to_thread(store.snapshot, conversation_id, limit=20)
         if not await asyncio.to_thread(store.begin, conversation_id, request_id, body):
             return
 

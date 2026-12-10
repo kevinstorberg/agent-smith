@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -32,6 +33,11 @@ def fingerprint(value):
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, default=str).encode()
     ).hexdigest()
+
+
+def _search_words(value):
+    words = set(re.findall(r"\w+", value.casefold().replace("_", " ")))
+    return words | {word[:-1] for word in words if len(word) > 3 and word.endswith("s")}
 
 
 def source_enabled(record, device, roots):
@@ -302,22 +308,50 @@ class Gateway:
         return self
 
     def search(self, query):
-        words = query.casefold().replace("_", " ").split()
+        if not isinstance(query, str) or len(query) > 500:
+            raise ValueError("Use a tool search string within 500 characters.")
+        words = _search_words(query)
+        if not words:
+            raise ValueError("Search for a tool name or capability.")
+
+        def score(tool):
+            name = _search_words(tool.name)
+            text = _search_words(tool.description + " " + tool.source.name)
+            return (
+                (100 if words <= name else 0)
+                + 10 * len(words & name)
+                + len(words & text)
+            )
+
         ranked = sorted(
-            self.tools.values(),
-            key=lambda tool: sum(
-                word
-                in (
-                    tool.name + " " + tool.description + " " + tool.source.name
-                ).casefold()
-                for word in words
-            ),
-            reverse=True,
+            self.tools.values(), key=lambda tool: (-score(tool), tool.name, tool.key)
         )
-        return {"tools": [tool.view() for tool in ranked[:8]], "servers": self.statuses}
+        return {
+            "tools": [
+                {
+                    "key": tool.key,
+                    "server": tool.source.name,
+                    "name": tool.name,
+                    "description": tool.description[:240],
+                }
+                for tool in ranked
+                if score(tool) > 0
+            ][:8],
+            "message": "Use get_mcp_tool with the selected key for its exact input schema before calling it.",
+        }
+
+    def describe(self, key):
+        if not isinstance(key, str) or key not in self.tools:
+            raise ValueError("Unknown or changed tool; search again.")
+        result = self.tools[key].view()
+        if len(json.dumps(result, ensure_ascii=False).encode("utf-8")) > 20000:
+            raise ValueError(
+                "This tool's schema is too large for the assistant; use its MCP server directly."
+            )
+        return result
 
     def prepare(self, key, arguments, request_id):
-        if key not in self.tools:
+        if not isinstance(key, str) or key not in self.tools:
             raise ValueError("Unknown or changed tool; search again.")
         tool = self.tools[key]
         if not isinstance(arguments, dict) or len(json.dumps(arguments)) > 40000:
@@ -346,7 +380,13 @@ class Gateway:
                     check_refs(child)
 
         check_refs(tool.schema)
-        jsonschema.Draft202012Validator(tool.schema).validate(args)
+        try:
+            jsonschema.Draft202012Validator(tool.schema).validate(args)
+        except jsonschema.ValidationError as error:
+            field = ".".join(str(part) for part in error.absolute_path) or "(root)"
+            raise ValueError(
+                f"Invalid arguments for {tool.name}: {field} violates {error.validator}. Fetch the schema and correct the arguments."
+            ) from None
         return tool, args
 
     def needs_confirmation(self, tool, confirm_all=False):

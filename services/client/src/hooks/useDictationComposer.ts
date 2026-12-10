@@ -1,7 +1,11 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 import type { DictationHandle } from '../components/DictationButton';
 
-export function useDictationComposer(value: string) {
+export function useDictationComposer(
+  value: string,
+  onChange: (value: string) => void,
+) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const dictationRef = useRef<DictationHandle>(null);
   const [active, setActive] = useState(false);
@@ -27,11 +31,19 @@ export function useDictationComposer(value: string) {
     const form = event.currentTarget.form;
     if (!form)
       throw new Error('A voice composer must belong to a submission form.');
+    // Native required-field validation runs before React's submit handler.
+    flushSync(() => onChange(getSnapshot()));
     form.requestSubmit();
   }
 
   function snapshotAndStop() {
     return dictationRef.current?.snapshotAndStop() ?? value;
+  }
+
+  function getSnapshot() {
+    return (
+      dictationRef.current?.getSnapshot() ?? inputRef.current?.value ?? value
+    );
   }
 
   return {
@@ -41,5 +53,6 @@ export function useDictationComposer(value: string) {
     onActiveChange,
     onKeyDown,
     snapshotAndStop,
+    getSnapshot,
   };
 }

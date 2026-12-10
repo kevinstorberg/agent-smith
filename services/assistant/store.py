@@ -9,13 +9,13 @@ from uuid import uuid4
 
 from langchain_core.messages import (
     HumanMessage,
-    ToolMessage,
     messages_from_dict,
     messages_to_dict,
 )
 from psycopg2.extras import Json, RealDictCursor
 
 from services.assistant.privacy import bounded_result, sanitize
+from services.assistant.context import visible_text
 from services.db import get_connection
 
 DEVICE = hashlib.sha256(f"{socket.gethostname()}:{Path.home()}".encode()).hexdigest()
@@ -42,7 +42,7 @@ def create():
 
 def _lock(cur, conversation_id):
     cur.execute(
-        "SELECT * FROM assistant_conversations WHERE id=%s FOR UPDATE",
+        "SELECT id FROM assistant_conversations WHERE id=%s FOR UPDATE",
         (conversation_id,),
     )
     row = cur.fetchone()
@@ -61,7 +61,7 @@ def append(conversation_id, messages):
         )
 
 
-def snapshot(conversation_id):
+def snapshot(conversation_id, *, limit=None, before_id=None):
     with cursor() as cur:
         row = _lock(cur, conversation_id)
         cur.execute(
@@ -86,21 +86,98 @@ def snapshot(conversation_id):
         )
         turn = view(cur.fetchone())
         cur.execute(
-            "SELECT a.* FROM assistant_actions a JOIN assistant_turns t ON t.id=a.turn_id WHERE t.conversation_id=%s ORDER BY a.created_at DESC LIMIT 60",
+            "SELECT a.* FROM assistant_actions a JOIN assistant_turns t ON t.id=a.turn_id WHERE t.conversation_id=%s ORDER BY (a.status IN ('pending','executing','uncertain')) DESC,a.created_at DESC LIMIT 60",
             (conversation_id,),
         )
         actions = [view(action) for action in cur.fetchall()]
-    return {
+        if limit is None:
+            cur.execute(
+                "SELECT messages FROM assistant_conversations WHERE id=%s",
+                (conversation_id,),
+            )
+            messages = cur.fetchone()["messages"]
+            page = None
+        else:
+            messages, page = _message_page(cur, conversation_id, limit, before_id)
+            cur.execute(
+                """
+                WITH entries AS (
+                    SELECT item, ordinal,
+                           max(ordinal) FILTER (WHERE item->>'type'='human') OVER (ORDER BY ordinal) AS owner
+                    FROM assistant_conversations c,
+                         jsonb_array_elements(c.messages) WITH ORDINALITY e(item,ordinal)
+                    WHERE c.id=%s
+                ), calls AS (
+                    SELECT call->>'id' AS call_id, min(owner) AS owner
+                    FROM entries, jsonb_array_elements(coalesce(item->'data'->'tool_calls','[]')) call
+                    GROUP BY call->>'id' HAVING count(*)=1
+                )
+                SELECT call_id, owner FROM calls WHERE call_id=ANY(%s)
+            """,
+                (conversation_id, [action["call_id"] for action in actions]),
+            )
+            owners = {item["call_id"]: item["owner"] for item in cur.fetchall()}
+            for action in actions:
+                action["message_id"] = owners.get(action["call_id"])
+    result = {
         "id": str(row["id"]),
-        "messages": row["messages"],
+        "messages": messages,
         "turn": turn,
         "actions": actions,
+    }
+    if page is not None:
+        result["page"] = page
+    return result
+
+
+def _message_page(cur, conversation_id, limit, before_id):
+    if not 1 <= limit <= 20 or (before_id is not None and before_id < 1):
+        raise ValueError("Use 1–20 messages and a positive history cursor.")
+    cur.execute(
+        """
+        WITH entries AS (
+            SELECT item, ordinal FROM assistant_conversations c,
+                 jsonb_array_elements(c.messages) WITH ORDINALITY e(item,ordinal)
+            WHERE c.id=%s
+        ), visible AS (
+            SELECT item,ordinal,row_number() OVER (ORDER BY ordinal) AS position
+            FROM entries WHERE
+                (item->>'type'='human' AND NOT coalesce(item->'data'->>'content','') LIKE 'Confirmed MCP action receipt:%%')
+                OR (item->>'type'='ai' AND jsonb_array_length(coalesce(item->'data'->'tool_calls','[]'))=0
+                    AND item->'data'->>'content'<>'')
+        ), selected AS (
+            SELECT * FROM visible WHERE (%s::bigint IS NULL OR ordinal<%s)
+            ORDER BY ordinal DESC LIMIT %s
+        )
+        SELECT coalesce(jsonb_agg(jsonb_build_object('id',ordinal,'type',item->>'type',
+                    'data',jsonb_build_object('content',item->'data'->'content','id',item->'data'->'id'))
+                    ORDER BY ordinal),'[]') AS messages,
+               (SELECT count(*) FROM visible) AS total, min(position) AS first, max(position) AS last,
+               min(ordinal) AS oldest
+        FROM selected
+    """,
+        (conversation_id, before_id, before_id, limit),
+    )
+    row = cur.fetchone()
+    messages = row["messages"]
+    for message in messages:
+        if message["type"] == "ai":
+            message["data"]["content"] = (
+                visible_text(message["data"]["content"])
+                or "No final answer was returned for this reply."
+            )
+    return messages, {
+        "limit": limit,
+        "total": row["total"],
+        "first": row["first"] or 0,
+        "last": row["last"] or 0,
+        "before_id": row["oldest"] if row["first"] and row["first"] > 1 else None,
     }
 
 
 def begin(conversation_id, request_id, body):
     with cursor() as cur:
-        row = _lock(cur, conversation_id)
+        _lock(cur, conversation_id)
         cur.execute("SELECT * FROM assistant_turns WHERE id=%s", (request_id,))
         existing = cur.fetchone()
         if existing:
@@ -116,13 +193,11 @@ def begin(conversation_id, request_id, body):
         )
         if cur.fetchone():
             raise ValueError("A reply is already running; wait or stop it first.")
-        if len(json.dumps(row["messages"])) > 120000:
-            raise ValueError("Conversation context is full; start a new conversation.")
         cur.execute(
             "INSERT INTO assistant_turns(id,conversation_id,body,status,device) VALUES (%s,%s,%s,'running',%s)",
             (request_id, conversation_id, body, DEVICE),
         )
-        data = sanitize(messages_to_dict([HumanMessage(content=body)]))
+        data = sanitize(messages_to_dict([HumanMessage(content=body, id=request_id)]))
         cur.execute(
             "UPDATE assistant_conversations SET messages=messages || %s::jsonb WHERE id=%s",
             (Json(data), conversation_id),
@@ -131,38 +206,35 @@ def begin(conversation_id, request_id, body):
 
 
 def history(conversation_id):
-    state = snapshot(conversation_id)
-    messages = messages_from_dict(state["messages"])
-    # A crash can leave a persisted model tool call without its terminal result.
-    # Repair the protocol without replaying any operation.
-    outstanding = {}
-    for message in messages:
-        for call in getattr(message, "tool_calls", []):
-            outstanding[call["id"]] = call
-        if isinstance(message, ToolMessage):
-            outstanding.pop(message.tool_call_id, None)
-    repair = [
-        ToolMessage(
-            content="Interrupted or not executed. Inspect action receipts before requesting another change.",
-            tool_call_id=key,
+    with cursor() as cur:
+        cur.execute(
+            """
+            SELECT jsonb_array_length(messages) AS total,
+                   CASE WHEN messages='[]'::jsonb THEN '[]'::jsonb ELSE
+                   jsonb_path_query_array(messages,
+                       ('$[' || greatest(jsonb_array_length(messages)-200,0)::text || ' to last]')::jsonpath)
+                   END AS messages
+            FROM assistant_conversations WHERE id=%s
+        """,
+            (conversation_id,),
         )
-        for key in outstanding
-    ]
-    if repair:
-        # Insert before a newly submitted human message, maintaining provider ordering.
-        split = (
-            len(messages) - 1
-            if isinstance(messages[-1], HumanMessage)
-            else len(messages)
+        row = cur.fetchone()
+        if row is None:
+            raise ValueError("Conversation not found; start a new conversation.")
+    return messages_from_dict(row["messages"]), row["total"] > 200
+
+
+def context_receipts(conversation_id, turn_id):
+    with cursor() as cur:
+        cur.execute(
+            """
+            SELECT a.id,a.turn_id,left(a.name,160) AS name,a.status FROM assistant_actions a
+            JOIN assistant_turns t ON t.id=a.turn_id WHERE t.conversation_id=%s
+            ORDER BY (t.id=%s OR a.status IN ('pending','executing','uncertain')) DESC,a.created_at DESC LIMIT 60
+        """,
+            (conversation_id, turn_id),
         )
-        messages[split:split] = repair
-        with cursor() as cur:
-            _lock(cur, conversation_id)
-            cur.execute(
-                "UPDATE assistant_conversations SET messages=%s WHERE id=%s",
-                (Json(sanitize(messages_to_dict(messages))), conversation_id),
-            )
-    return messages
+        return [view(row) for row in cur.fetchall()]
 
 
 def stop(conversation_id):

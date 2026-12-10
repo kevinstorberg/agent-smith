@@ -78,8 +78,23 @@ def require_private_input(value):
 
 def bounded_result(value, limit=20000):
     text = json.dumps(sanitize(value), ensure_ascii=False, default=str)
-    return (
-        text
-        if len(text) <= limit
-        else text[:limit] + "\n[Result truncated; use a narrower query.]"
+    return bounded_text(text, limit)
+
+
+def bounded_text(text, limit=20000):
+    if limit < 128:
+        raise ValueError("Assistant result limits must allow at least 128 bytes.")
+    if len(text.encode("utf-8")) <= limit:
+        return text
+    envelope = {
+        "truncated": True,
+        "message": "Result truncated; use a narrower query.",
+        "preview": "",
+    }
+    allowance = max(0, limit - len(json.dumps(envelope).encode("utf-8")))
+    envelope["preview"] = text.encode("utf-8")[:allowance].decode(
+        "utf-8", errors="ignore"
     )
+    while len(json.dumps(envelope, ensure_ascii=False).encode("utf-8")) > limit:
+        envelope["preview"] = envelope["preview"][: len(envelope["preview"]) * 3 // 4]
+    return json.dumps(envelope, ensure_ascii=False)

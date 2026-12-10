@@ -18,8 +18,8 @@
   font-weight: 600;
 }
 .assistant-panel {
-  width: min(430px, calc(100vw - 36px));
-  height: min(650px, calc(100dvh - 100px));
+  width: min(460px, calc(100vw - 36px));
+  height: min(720px, calc(100dvh - 32px));
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -90,6 +90,88 @@
 .assistant-transcript .chat-message {
   margin-bottom: 12px;
   overflow-wrap: anywhere;
+  max-width: 100%;
+  line-height: 1.5;
+}
+.assistant-transcript .chat-message-smith {
+  border: 0;
+  padding: 4px 0;
+  background: transparent;
+}
+.assistant-transcript .chat-message-user {
+  max-width: 90%;
+}
+.assistant-answer {
+  white-space: normal;
+}
+.assistant-answer p,
+.assistant-answer ul,
+.assistant-answer ol,
+.assistant-answer pre,
+.assistant-answer blockquote {
+  margin: 0 0 0.7em;
+}
+.assistant-answer > :last-child {
+  margin-bottom: 0;
+}
+.assistant-answer ul,
+.assistant-answer ol {
+  padding-left: 1.4em;
+}
+.assistant-answer pre {
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--surface-elevated);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.assistant-answer code {
+  font-size: 0.9em;
+}
+.assistant-answer a {
+  color: var(--info);
+  text-decoration: underline;
+}
+.assistant-answer table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.assistant-answer th,
+.assistant-answer td {
+  padding: 4px;
+  border: 1px solid var(--control-border);
+}
+.assistant-pagination {
+  padding: 6px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border-bottom: 1px solid var(--control-border);
+  font-size: 11px;
+}
+.assistant-pagination > div {
+  display: flex;
+  gap: 4px;
+}
+.assistant-pagination .btn {
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.assistant-delivery,
+.assistant-earlier-actions,
+.assistant-working {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.assistant-earlier-actions {
+  margin-block: 12px;
+}
+.assistant-retry {
+  display: block;
+  margin-top: 8px;
 }
 .assistant-transcript .chat-message time {
   display: none;
@@ -156,7 +238,7 @@
 }
 @media (max-height: 500px) {
   .assistant-panel {
-    height: calc(100dvh - 80px);
+    height: calc(100dvh - 32px);
   }
   .assistant-subtitle,
   .assistant-composer-actions > span {

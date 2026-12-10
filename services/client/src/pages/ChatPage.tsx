@@ -71,7 +71,8 @@ export function ChatPage() {
     onActiveChange,
     onKeyDown,
     snapshotAndStop,
-  } = useDictationComposer(draft);
+    getSnapshot,
+  } = useDictationComposer(draft, setDraft);
   const sending = useRef(false);
   const changingRoomState = useRef(false);
   const isMounted = usePageLifetime();
@@ -186,7 +187,12 @@ export function ChatPage() {
 
   async function sendMessage(event: FormEvent) {
     event.preventDefault();
-    if (!detail || detail.room.state === 'closed' || !draft.trim() || saving)
+    if (
+      !detail ||
+      detail.room.state === 'closed' ||
+      !getSnapshot().trim() ||
+      saving
+    )
       return;
     const session = roomSession.current;
     if (

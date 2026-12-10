@@ -1071,7 +1071,7 @@ must be restarted to refresh the `run_graph` tool description after changing gra
 
 ## Voice input
 
-Chat Rooms, News Feed, and Ask Smith use the same dictation controls. Press
+Chat Rooms, News Feed, and Agent Smith use the same dictation controls. Press
 **Dictate** and words appear directly in the editable message box. **Enter** sends
 the visible text immediately and stops recording; **Shift+Enter** adds a newline.
 The Send or Post update button is hidden while dictating. Stopping dictation
@@ -1079,16 +1079,28 @@ without pressing Enter keeps your draft and never sends it automatically.
 
 Manual edits take ownership of the current phrase, so later speech corrections
 cannot overwrite them; new recognized phrases append to the draft. Failed sends
-keep the draft for review and retry. News Feed handoffs still require a recipient,
+keep your text for review and retry. News Feed handoffs still require a recipient,
 and closed chat rooms cannot accept messages. Your browser controls microphone
 permission and speech availability; typing remains available without speech support.
 
-## Ask Smith
+## Agent Smith assistant
 
-**Ask Smith** stays in the bottom-right corner throughout the dashboard. Type a
+**Agent Smith** stays in the bottom-right corner throughout the dashboard. Type a
 request, or use the shared [dictation controls](#voice-input).
 Closing the panel preserves the draft and conversation; **New chat** starts fresh.
+The launcher disappears while the panel is open and returns when it closes.
 Opening the panel or loading history does not call a model.
+
+Pressing Enter stops recording and moves your text into the conversation immediately,
+before the server replies. A sending indicator shows delivery progress; **Retry send**
+reuses the same request ID after an unconfirmed delivery and preserves your next draft.
+Answers render Markdown lists, links and code, with internal reasoning hidden.
+
+The panel loads the latest 20 messages. **Older**, **Newer** and **Latest** browse
+saved history without shifting an older page when a new reply arrives. Model context
+automatically keeps recent exchanges within a bounded input budget; older messages
+remain saved and accessible. Long conversations no longer require starting a new chat.
+Action receipts and pending confirmations remain available when older context is omitted.
 
 Smith can organize Action Items and Epics, review proposed Action Items, create or
 close Chat Rooms, and update your harness through MCP tools. For example:
@@ -1136,6 +1148,8 @@ database and model context; refresh uses the original verified provider metadata
 Native MCP calls retain existing validation, revisions and transactional approval.
 Business data is accessed exclusively through MCP; no general SQL or shell tool
 is installed. The assistant itself posts as `smith`.
+Tool discovery returns compact name/key matches, then fetches the selected tool's
+complete schema; large result previews explicitly indicate omissions.
 
 The assistant uses a two-node model/tools LangGraph with no rubric or grader.
 Tests use scripted models and isolated MCP/OAuth/database fixtures. Real provider

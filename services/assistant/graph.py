@@ -2,26 +2,53 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import TypedDict
 from uuid import UUID, uuid5
 
-from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 
 from services.assistant import store
 from services.assistant.privacy import bounded_result
+from services.assistant.context import (
+    ContextBudgetError,
+    model_context,
+    normalized_answer,
+)
 from services.graphs.model_factory import build_chat_model
+from services.graphs.model_factory import ModelOutputTruncatedError
+
+logger = logging.getLogger(__name__)
+
+
+class AssistantReplyError(ValueError):
+    pass
+
 
 TOOLS = [
     {
         "type": "function",
         "function": {
             "name": "search_mcp_tools",
-            "description": "Find available MCP tools and exact argument schemas before calling them.",
+            "description": "Find available MCP tool names and keys. Use get_mcp_tool to fetch the selected exact argument schema.",
             "parameters": {
                 "type": "object",
                 "properties": {"query": {"type": "string", "maxLength": 500}},
                 "required": ["query"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_mcp_tool",
+            "description": "Get the complete input schema for a selected MCP tool key before calling it.",
+            "parameters": {
+                "type": "object",
+                "properties": {"key": {"type": "string"}},
+                "required": ["key"],
                 "additionalProperties": False,
             },
         },
@@ -43,8 +70,10 @@ TOOLS = [
         },
     },
 ]
-SYSTEM = """You are Smith, the owner's assistant inside Agent Smith. Be brief, helpful and precise.
-Use MCP tools for ALL application data reads and writes. Search tools first; never invent IDs or schemas.
+SYSTEM = """You are Agent Smith, the owner's assistant. Be brief, helpful and precise.
+Use MCP tools for ALL application data reads and writes. Search tools, get the selected schema, then call it; never invent IDs or schemas.
+Use structured tool calls rather than describing a search or an action. Return a concise final answer with readable Markdown lists and links when useful.
+Keep reasoning private; never include reasoning/analysis tags or internal deliberation in your answer.
 Read current revisions/Epic cohorts before changing tasks or approving proposals. Proposal approval can
 create/complete tasks and select Epics. Harness tools manage tools/rules/skills. Chat tools create/close rooms.
 Use the news feed to coordinate ownership and significant shared changes. Read relevant harness rules/skills.
@@ -62,6 +91,7 @@ class State(TypedDict):
     calls: int
     waiting: bool
     halted: bool
+    archive_omitted: bool
 
 
 async def execute_action(gateway, tool, args, receipt):
@@ -92,18 +122,34 @@ def build_graph(gateway, conversation_id, turn_id, confirm_all=False, model=None
                 content="This request reached its execution limit; review the receipts and narrow the next request."
             )
         else:
-            if sum(len(str(message.content)) for message in state["messages"]) > 120000:
-                raise ValueError("Context limit reached; start a new conversation.")
-            message = await model.ainvoke(
-                [SystemMessage(content=SYSTEM), *state["messages"]]
+            receipts = await asyncio.to_thread(
+                store.context_receipts, conversation_id, turn_id
             )
+            prompt = model_context(
+                state["messages"],
+                SYSTEM,
+                TOOLS,
+                receipts,
+                archive_omitted=state["archive_omitted"],
+            )
+            message = await model.ainvoke(prompt)
         if (
             not isinstance(message, AIMessage)
             or len(getattr(message, "tool_calls", [])) > 40
+            or getattr(message, "invalid_tool_calls", [])
         ):
-            raise ValueError("Model response exceeded the tool-call limit.")
+            raise AssistantReplyError(
+                "The model returned an invalid tool request; inspect action receipts before trying again."
+            )
         if len(json.dumps(message.model_dump(mode="json"), default=str)) > 60000:
-            raise ValueError("Model response exceeded the message limit.")
+            raise AssistantReplyError(
+                "The model reply was too large. Narrow the request; existing action receipts are saved."
+            )
+        message = normalized_answer(message)
+        if not message.content and not message.tool_calls:
+            raise AssistantReplyError(
+                "The model did not return a final answer or usable tool request; inspect action receipts before trying again."
+            )
         await asyncio.to_thread(store.append, conversation_id, [message])
         return {
             **state,
@@ -131,6 +177,8 @@ def build_graph(gateway, conversation_id, turn_id, confirm_all=False, model=None
                     }
                 elif call["name"] == "search_mcp_tools":
                     result = gateway.search(call["args"]["query"])
+                elif call["name"] == "get_mcp_tool":
+                    result = gateway.describe(call["args"]["key"])
                 elif call["name"] == "call_mcp_tool":
                     request_id = str(uuid5(UUID(turn_id), call["id"]))
                     tool, args = gateway.prepare(
@@ -155,7 +203,13 @@ def build_graph(gateway, conversation_id, turn_id, confirm_all=False, model=None
                 result = {"error": bounded_result(str(error), 1000)}
             halted = halted or result.get("status") == "uncertain"
             results.append(
-                ToolMessage(content=bounded_result(result), tool_call_id=call["id"])
+                ToolMessage(
+                    content=bounded_result(
+                        result, 20000 if call["name"] == "get_mcp_tool" else 8000
+                    ),
+                    tool_call_id=call["id"],
+                    name=call["name"],
+                )
             )
         await asyncio.to_thread(store.append, conversation_id, results)
         return {
@@ -186,7 +240,9 @@ async def run(gateway, conversation_id, turn_id, confirm_all=False, model=None):
     status, error = "completed", None
     try:
         async with asyncio.timeout(180):
-            messages = await asyncio.to_thread(store.history, conversation_id)
+            messages, archive_omitted = await asyncio.to_thread(
+                store.history, conversation_id
+            )
             result = await build_graph(
                 gateway, conversation_id, turn_id, confirm_all, model
             ).ainvoke(
@@ -196,6 +252,7 @@ async def run(gateway, conversation_id, turn_id, confirm_all=False, model=None):
                     "calls": 0,
                     "waiting": False,
                     "halted": False,
+                    "archive_omitted": archive_omitted,
                 },
                 {"recursion_limit": 30},
             )
@@ -208,10 +265,24 @@ async def run(gateway, conversation_id, turn_id, confirm_all=False, model=None):
                 status = "waiting_for_confirmation"
     except asyncio.CancelledError:
         status, error = "cancelled", "Stopped; applied changes remain in the receipts."
-    except Exception:
+    except Exception as cause:
+        logger.warning(
+            "Assistant reply failed: turn=%s error_type=%s",
+            turn_id,
+            type(cause).__name__,
+        )
+        message = (
+            str(cause)
+            if isinstance(cause, (ContextBudgetError, AssistantReplyError))
+            else "The model response hit its output limit. Narrow the request or review this device's model output limit."
+            if isinstance(cause, ModelOutputTruncatedError)
+            else "The reply timed out. Inspect action receipts before retrying."
+            if isinstance(cause, TimeoutError)
+            else "Reply failed; inspect action receipts before retrying and check this device's model/MCP configuration."
+        )
         status, error = (
             "failed",
-            "Reply failed; inspect receipts before retrying and check device model/MCP configuration.",
+            message + " Reference: " + turn_id,
         )
     finally:
         await asyncio.to_thread(store.finish, turn_id, status, error)

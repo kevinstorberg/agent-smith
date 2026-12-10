@@ -4,7 +4,7 @@ import asyncio
 from urllib.parse import urlparse
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -93,8 +93,20 @@ async def create():
 
 
 @router.get("/conversations/{conversation_id}")
-async def get(conversation_id: UUID):
-    return await checked(asyncio.to_thread(store.snapshot, str(conversation_id)))
+async def get(
+    conversation_id: UUID,
+    limit: int = Query(20, ge=1, le=20),
+    before_id: int | None = Query(None, ge=1),
+):
+    return await conversation_snapshot(conversation_id, limit, before_id)
+
+
+async def conversation_snapshot(conversation_id, limit=20, before_id=None):
+    return await checked(
+        asyncio.to_thread(
+            store.snapshot, str(conversation_id), limit=limit, before_id=before_id
+        )
+    )
 
 
 @router.post("/conversations/{conversation_id}/send")
@@ -118,13 +130,13 @@ async def send(conversation_id: UUID, body: Send, request: Request):
             callback_url(request),
         )
     )
-    return await get(conversation_id)
+    return await conversation_snapshot(conversation_id)
 
 
 @router.post("/conversations/{conversation_id}/stop")
 async def stop(conversation_id: UUID, request: Request):
     await checked(runtime(request).stop(str(conversation_id)))
-    return await get(conversation_id)
+    return await conversation_snapshot(conversation_id)
 
 
 @router.post("/conversations/{conversation_id}/actions/{action_id}")
@@ -136,7 +148,7 @@ async def apply(
             str(conversation_id), str(action_id), body.apply, callback_url(request)
         )
     )
-    return await get(conversation_id)
+    return await conversation_snapshot(conversation_id)
 
 
 @router.post("/connect/{server_key}")

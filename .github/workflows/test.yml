@@ -53,10 +53,8 @@ jobs:
           sudo apt-get install -y postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get update
-          # PGDG's +2 rebuild requires an unpublished server; +1 has the same source.
-          # Drop this pin when current server and extension packages resolve together.
-          pgvector_package_version="0.8.7-1.pgdg$(lsb_release -rs)+1"
-          sudo apt-get install -y postgresql-17 "postgresql-17-pgvector=$pgvector_package_version"
+          # Keep pgvector's source version while allowing distro packaging rebuilds.
+          sudo apt-get install -y postgresql-17 'postgresql-17-pgvector=0.8.7-*'
 
       - name: Lint Python
         if: matrix.check == 'lint'
@@ -74,7 +72,7 @@ jobs:
     name: ${{ matrix.name }}
     if: ${{ github.event.repository.private == false }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.script == 'test:browser' && 30 || 20 }}
+    timeout-minutes: ${{ matrix.script == 'test:browser' && 40 || 20 }}
     container:
       image: ${{ matrix.container_image || '' }}
       options: ${{ matrix.container_image && '--init --ipc=host' || '' }}

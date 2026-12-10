@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 interface MessageCardProps {
   author: string;
+  authorLabel?: string;
   createdAt?: string;
   body: string;
   fullDate?: boolean;
@@ -12,6 +13,7 @@ interface MessageCardProps {
 
 export function MessageCard({
   author,
+  authorLabel,
   createdAt,
   body,
   fullDate = false,
@@ -23,7 +25,7 @@ export function MessageCard({
   return (
     <article className={`chat-message chat-message-${author} ${className}`}>
       <div className="chat-message-meta">
-        <strong>{author}</strong>
+        <strong>{authorLabel ?? author}</strong>
         {timestamp && (
           <time dateTime={createdAt}>
             {fullDate

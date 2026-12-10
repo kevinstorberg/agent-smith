@@ -1,5 +1,7 @@
 import { request as requestJSON } from '../api';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import {
   ActionReceiptCard,
   type AssistantAction as Action,
@@ -16,11 +18,23 @@ import { usePageRefresh } from '../context/usePageRefresh';
 type Snapshot = {
   id: string;
   messages: {
+    id?: number;
     type: string;
-    data: { content: unknown; tool_calls?: { id: string }[] };
+    data: { content: unknown; id?: string; tool_calls?: { id: string }[] };
   }[];
-  turn: { status: string; error: string | null } | null;
+  turn: { id?: string; status: string; error: string | null } | null;
   actions: Action[];
+  page?: {
+    total: number;
+    first: number;
+    last: number;
+    before_id: number | null;
+  };
+};
+type Submission = {
+  id: string;
+  body: string;
+  status: 'sending' | 'accepted' | 'failed';
 };
 type ToolStatus = { key: string; name: string; status: string };
 type ModelInfo = {
@@ -66,9 +80,15 @@ export function AssistantDock() {
     onActiveChange,
     onKeyDown,
     snapshotAndStop,
-  } = useDictationComposer(draft);
+    getSnapshot,
+  } = useDictationComposer(draft, setDraft);
   const [conversation, setConversation] = useState(savedConversation);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [submission, setSubmission] = useState<Submission | null>(null);
+  const submissionRef = useRef<Submission | null>(null);
+  const [history, setHistory] = useState<(number | null)[]>([null]);
+  const beforeId = history.at(-1) ?? null;
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [model, setModel] = useState<ModelInfo | null>(null);
@@ -83,10 +103,22 @@ export function AssistantDock() {
   } | null>(null);
   const request = useRef<{ id: string; body: string } | null>(null);
   const launcher = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
   const [sentRequest, setSentRequest] = useState<string | null>(null);
   const current = useRef({ conversation, busy });
   const generation = useRef(0);
   const submitting = useRef(false);
+
+  function updateSubmission(value: Submission | null) {
+    submissionRef.current = value;
+    setSubmission(value);
+  }
+
+  useEffect(() => {
+    if (!open && wasOpen.current)
+      launcher.current?.focus({ preventScroll: true });
+    wasOpen.current = open;
+  }, [open]);
 
   useEffect(() => {
     current.current = { conversation, busy };
@@ -106,7 +138,18 @@ export function AssistantDock() {
       if ((known || !history) && [...ids].some((id) => !known?.has(id)))
         refreshPage();
       completed.current = { conversation: value.id, ids };
+      const pending = submissionRef.current;
+      if (
+        pending &&
+        value.messages.some((message) => message.data.id === pending.id)
+      ) {
+        submissionRef.current = null;
+        setSubmission(null);
+        setError('');
+        if (request.current?.id === pending.id) request.current = null;
+      }
       setSnapshot(value);
+      setHistoryLoading(false);
       setBusy(value.turn?.status === 'running');
     },
     [refreshPage],
@@ -152,10 +195,15 @@ export function AssistantDock() {
     async function poll() {
       const version = generation.current;
       try {
-        const value = await api<Snapshot>('/conversations/' + conversation);
+        const value = await api<Snapshot>(
+          '/conversations/' +
+            conversation +
+            (beforeId ? '?before_id=' + beforeId : ''),
+        );
         if (active && version === generation.current && !submitting.current)
           accept(value, true);
       } catch (cause) {
+        if (active && version === generation.current) setHistoryLoading(false);
         if (active && version === generation.current)
           setError(
             cause instanceof Error
@@ -171,7 +219,7 @@ export function AssistantDock() {
       active = false;
       clearTimeout(timer);
     };
-  }, [open, busy, conversation, accept]);
+  }, [open, busy, conversation, accept, beforeId]);
 
   useEffect(() => {
     const stopOnLeave = () => {
@@ -222,17 +270,35 @@ export function AssistantDock() {
   }, [connection]);
 
   function close() {
+    try {
+      snapshotAndStop();
+    } catch {
+      setError(
+        'Voice typing could not stop normally; check your browser microphone controls.',
+      );
+    }
     setOpen(false);
-    launcher.current?.focus();
   }
 
-  async function send() {
-    if (!draft.trim() || busy || workingAction) return;
+  async function send(retry?: Submission) {
+    if ((!retry && !getSnapshot().trim()) || busy || workingAction) return;
     await withSubmissionLock(submitting, async () => {
       generation.current += 1;
       setError('');
+      let outgoingId: string | null = null;
       try {
-        const body = snapshotAndStop().trim();
+        const visible = snapshotAndStop().trim();
+        const body = retry?.body ?? visible;
+        if (request.current?.body !== body)
+          request.current = { id: retry?.id ?? crypto.randomUUID(), body };
+        const outgoing = { ...request.current, status: 'sending' as const };
+        outgoingId = outgoing.id;
+        updateSubmission(outgoing);
+        setHistory([null]);
+        setHistoryLoading(false);
+        setSentRequest(outgoing.id);
+        if (!retry)
+          setDraft((current) => (current.trim() === body ? '' : current));
         setBusy(true);
         let id = conversation;
         if (!id) {
@@ -244,18 +310,20 @@ export function AssistantDock() {
             /* Browser storage is optional. */
           }
         }
-        if (request.current?.body !== body)
-          request.current = { id: crypto.randomUUID(), body };
         const value = await api<Snapshot>('/conversations/' + id + '/send', {
-          request_id: request.current.id,
+          request_id: outgoing.id,
           body,
           confirm_all: confirmAll,
         });
+        if (submissionRef.current?.id === outgoing.id)
+          updateSubmission({ ...outgoing, status: 'accepted' });
         accept(value);
-        setSentRequest(request.current.id);
-        setDraft((current) => (current.trim() === body ? '' : current));
         request.current = null;
       } catch (cause) {
+        const pending = submissionRef.current;
+        if (pending && pending.id === outgoingId) {
+          updateSubmission({ ...pending, status: 'failed' });
+        }
         setError(
           cause instanceof Error
             ? cause.message
@@ -268,6 +336,7 @@ export function AssistantDock() {
 
   async function stop() {
     generation.current += 1;
+    setHistory([null]);
     if (!conversation) return;
     try {
       accept(
@@ -284,6 +353,7 @@ export function AssistantDock() {
 
   async function decide(action: Action, apply: boolean) {
     generation.current += 1;
+    setHistory([null]);
     setWorkingAction(action.id);
     setError('');
     try {
@@ -307,6 +377,8 @@ export function AssistantDock() {
     generation.current += 1;
     setConversation('');
     setSnapshot(null);
+    updateSubmission(null);
+    setHistory([null]);
     completed.current = null;
     setError('');
     request.current = null;
@@ -335,11 +407,40 @@ export function AssistantDock() {
     }
   }
 
-  const linkedCalls = new Set(
-    snapshot?.messages.flatMap(
-      (message) => message.data.tool_calls?.map((call) => call.id) ?? [],
+  function actionsFor(message: Snapshot['messages'][number]) {
+    return (
+      snapshot?.actions.filter(
+        (action) =>
+          (message.id !== undefined && action.message_id === message.id) ||
+          message.data.tool_calls?.some((call) => call.id === action.call_id),
+      ) ?? []
+    );
+  }
+  const linkedActions = new Set(
+    snapshot?.messages.flatMap((message) =>
+      actionsFor(message).map((action) => action.id),
     ),
   );
+  const unlinked =
+    snapshot?.actions.filter((action) => !linkedActions.has(action.id)) ?? [];
+  const currentActions = unlinked.filter(
+    (action, index) =>
+      action.status === 'pending' ||
+      action.status === 'executing' ||
+      (beforeId === null &&
+        (action.turn_id === snapshot?.turn?.id ||
+          (!action.turn_id && index < 3))),
+  );
+  const earlierActions = unlinked.filter(
+    (action) => !currentActions.includes(action),
+  );
+
+  function changeHistory(cursors: (number | null)[]) {
+    generation.current += 1;
+    setHistoryLoading(true);
+    setError('');
+    setHistory(cursors);
+  }
   function renderAction(action: Action) {
     return (
       <ActionReceiptCard
@@ -358,7 +459,7 @@ export function AssistantDock() {
         <section
           className="assistant-panel"
           role="dialog"
-          aria-label="Ask Smith"
+          aria-label="Agent Smith"
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
               event.stopPropagation();
@@ -368,7 +469,7 @@ export function AssistantDock() {
         >
           <header className="assistant-header">
             <div>
-              <strong>Smith</strong>
+              <strong>Agent Smith</strong>
               <div className="assistant-subtitle">
                 Your Agent Smith assistant
               </div>
@@ -450,46 +551,159 @@ export function AssistantDock() {
               </p>
             )}
           </details>
+          {snapshot?.page && snapshot.page.total > 20 && (
+            <nav
+              className="assistant-pagination"
+              aria-label="Conversation pages"
+            >
+              <span>
+                Showing {snapshot.page.first}–{snapshot.page.last} of{' '}
+                {snapshot.page.total}
+              </span>
+              <div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={
+                    historyLoading ||
+                    submission?.status === 'sending' ||
+                    Boolean(workingAction) ||
+                    !snapshot.page.before_id
+                  }
+                  onClick={() =>
+                    changeHistory([...history, snapshot.page!.before_id])
+                  }
+                >
+                  Older
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={
+                    historyLoading ||
+                    submission?.status === 'sending' ||
+                    Boolean(workingAction) ||
+                    history.length === 1
+                  }
+                  onClick={() => changeHistory(history.slice(0, -1))}
+                >
+                  Newer
+                </button>
+                {history.length > 1 && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={
+                      historyLoading ||
+                      submission?.status === 'sending' ||
+                      Boolean(workingAction)
+                    }
+                    onClick={() => changeHistory([null])}
+                  >
+                    Latest
+                  </button>
+                )}
+              </div>
+            </nav>
+          )}
           <TranscriptScroll
+            key={beforeId ?? 'latest'}
             label="Assistant conversation"
             className="assistant-transcript"
-            revision={`${snapshot?.messages.length}:${snapshot?.turn?.status}:${snapshot?.actions.map((action) => action.status).join(',')}`}
+            revision={`${snapshot?.page?.last}:${snapshot?.messages.length}:${snapshot?.turn?.status}:${snapshot?.actions.map((action) => action.status).join(',')}:${submission?.id}:${submission?.status}`}
             sentMessageId={sentRequest}
           >
-            {!snapshot?.messages.length && (
+            {!snapshot?.messages.length && !submission && (
               <p className="assistant-welcome">
                 Ask me to organize Action Items, review proposals, manage Epics,
                 update your harness, or create a chat.
               </p>
             )}
             {snapshot?.messages.map((message, index) => (
-              <Fragment key={index}>
+              <Fragment key={message.id ?? index}>
                 {typeof message.data.content === 'string' &&
                   message.data.content &&
                   ['human', 'ai'].includes(message.type) &&
+                  !message.data.tool_calls?.length &&
                   !message.data.content.startsWith(
                     'Confirmed MCP action receipt:',
                   ) && (
                     <MessageCard
                       author={message.type === 'human' ? 'user' : 'smith'}
+                      authorLabel={
+                        message.type === 'human' ? 'You' : 'Agent Smith'
+                      }
                       body={message.data.content}
-                    />
+                    >
+                      {message.type === 'ai' ? (
+                        <div className="assistant-answer markdown-content">
+                          <ReactMarkdown
+                            remarkPlugins={[remarkGfm]}
+                            skipHtml
+                            components={{
+                              img: ({ alt }) => <span>{alt || 'Image'}</span>,
+                              a: ({ children, ...props }) => (
+                                <a
+                                  {...props}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                >
+                                  {children}
+                                </a>
+                              ),
+                            }}
+                          >
+                            {message.data.content}
+                          </ReactMarkdown>
+                        </div>
+                      ) : undefined}
+                    </MessageCard>
                   )}
-                {snapshot.actions
-                  .filter((action) =>
-                    message.data.tool_calls?.some(
-                      (call) => call.id === action.call_id,
-                    ),
-                  )
-                  .map(renderAction)}
+                {actionsFor(message).map(renderAction)}
               </Fragment>
             ))}
-            {snapshot?.actions
-              .filter((action) => !linkedCalls.has(action.call_id ?? ''))
-              .slice()
-              .reverse()
-              .map(renderAction)}
-            {busy && <p role="status">Smith is working…</p>}
+            {submission && beforeId === null && (
+              <MessageCard
+                author="user"
+                authorLabel="You"
+                body={submission.body}
+                metadata={
+                  <small className="assistant-delivery" role="status">
+                    {submission.status === 'sending'
+                      ? 'Sending…'
+                      : submission.status === 'failed'
+                        ? 'Delivery unconfirmed'
+                        : 'Sent'}
+                  </small>
+                }
+              >
+                {submission.body}
+                {submission.status === 'failed' && (
+                  <button
+                    type="button"
+                    className="btn btn-sm assistant-retry"
+                    disabled={busy || Boolean(workingAction)}
+                    onClick={() => void send(submission)}
+                  >
+                    Retry send
+                  </button>
+                )}
+              </MessageCard>
+            )}
+            {currentActions.slice().reverse().map(renderAction)}
+            {earlierActions.length > 0 && (
+              <details className="assistant-earlier-actions">
+                <summary>
+                  Earlier action receipts ({earlierActions.length})
+                </summary>
+                {earlierActions.slice().reverse().map(renderAction)}
+              </details>
+            )}
+            {busy && submission?.status !== 'sending' && (
+              <p className="assistant-working" role="status">
+                Agent Smith is working…
+              </p>
+            )}
             {snapshot?.turn?.error && (
               <p role="status">{snapshot.turn.error}</p>
             )}
@@ -507,7 +721,7 @@ export function AssistantDock() {
             }}
           >
             <label className="visually-hidden" htmlFor="smith-message">
-              Message Smith
+              Message Agent Smith
             </label>
             <textarea
               className="input"
@@ -515,7 +729,7 @@ export function AssistantDock() {
               ref={inputRef}
               value={draft}
               maxLength={8000}
-              placeholder="Ask Smith…"
+              placeholder="Message Agent Smith…"
               rows={3}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={onKeyDown}
@@ -532,6 +746,7 @@ export function AssistantDock() {
                 <button
                   className="btn btn-danger btn-sm"
                   type="button"
+                  disabled={submission?.status === 'sending'}
                   onClick={() => void stop()}
                 >
                   Stop
@@ -547,16 +762,18 @@ export function AssistantDock() {
           </form>
         </section>
       )}
-      <button
-        type="button"
-        ref={launcher}
-        className="assistant-launcher btn btn-secondary"
-        aria-expanded={open}
-        aria-label={open ? 'Hide Smith assistant' : 'Ask Smith'}
-        onClick={() => (open ? close() : setOpen(true))}
-      >
-        ✦ {busy ? 'Smith is working…' : 'Ask Smith'}
-      </button>
+      {!open && (
+        <button
+          type="button"
+          ref={launcher}
+          className="assistant-launcher btn btn-secondary"
+          aria-expanded={open}
+          aria-label="Agent Smith"
+          onClick={() => setOpen(true)}
+        >
+          ✦ Agent Smith
+        </button>
+      )}
     </div>
   );
 }

@@ -240,3 +240,52 @@ test('Chat shows only twenty messages and pins history while new messages arrive
   await expect(transcript.getByText('A newly arrived message')).toBeVisible();
   await expect(transcript.locator('article')).toHaveCount(20);
 });
+
+for (const state of ['open', 'closed'] as const) {
+  test(`Chat ${state} room header has even action spacing and an aligned full-screen close control`, async ({
+    page,
+    fixtureAPI,
+  }) => {
+    const room = chatRoom({ state });
+    fixtureAPI.get('/api/chat', { items: [room], total: 1 });
+    fixtureAPI.get('/api/chat/config', { participants: [] });
+    fixtureAPI.get('/api/chat/1/messages', ({ url }: APIRequest) =>
+      chatPage(room, [], url),
+    );
+    await page.goto('/chat');
+    await page
+      .getByRole('button', { name: 'Full screen', exact: true })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Chat feed full screen' });
+    const close = dialog.getByRole('button', { name: 'Close full screen' });
+    const actions = dialog.locator('.chat-room-actions');
+    await expectControlReachable(close);
+    await expectDocumentContained(page);
+    const boxes = await actions.locator('button').evaluateAll((elements) =>
+      elements.map((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return { x, y, width, height };
+      }),
+    );
+    for (let index = 1; index < boxes.length; index++) {
+      const prior = boxes[index - 1];
+      const current = boxes[index];
+      if (Math.abs(current.y - prior.y) < 1)
+        expect(current.x - prior.x - prior.width).toBeCloseTo(8, 0);
+    }
+    if (page.viewportSize()!.width >= 1024) {
+      const bounds = await close.boundingBox();
+      expect(Math.abs(bounds!.y - boxes[0].y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(bounds!.height - boxes[0].height)).toBeLessThanOrEqual(1);
+      expect(boxes.at(-1)!.x + boxes.at(-1)!.width + 8).toBeLessThanOrEqual(
+        bounds!.x,
+      );
+    }
+    await page.screenshot({
+      path: test.info().outputPath('chat-room-header-spacing.png'),
+    });
+    expect(
+      fixtureAPI.requests.filter((request) => request.method !== 'GET'),
+    ).toHaveLength(0);
+  });
+}
