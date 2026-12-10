@@ -1,3 +1,4 @@
+import { ProposalReviewProviders } from '../../test-utils/ProposalReviewProviders';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '../../test-utils';
@@ -36,6 +37,7 @@ vi.mock('../../hooks/usePagination', () => ({
 
 vi.mock('../../api', () => ({
   api: {
+    actionItemProposals: { counts: vi.fn() },
     proposals: {
       list: vi.fn(),
       counts: vi.fn(),
@@ -96,6 +98,12 @@ function paginationState(items = fakeProposals) {
 beforeEach(() => {
   document.cookie = 'agent-smith.ui.v1=; Path=/; Max-Age=0';
   vi.clearAllMocks();
+  vi.mocked(api.actionItemProposals.counts).mockResolvedValue({
+    pending: 0,
+    approved: 0,
+    rejected: 0,
+    superseded: 0,
+  });
   mockUsePagination.mockReturnValue(paginationState());
   mockCounts.mockResolvedValue({ pending: 2, approved: 1, rejected: 0 });
   mockGenerate.mockResolvedValue({ started: true, job_id: 7 });
@@ -106,6 +114,7 @@ beforeEach(() => {
 describe('ProposalsIndexPage', () => {
   it('renders proposals with kind and target', async () => {
     renderWithProviders(<ProposalsIndexPage />, {
+      wrapper: ProposalReviewProviders,
       initialEntries: ['/proposals'],
     });
 
@@ -120,6 +129,7 @@ describe('ProposalsIndexPage', () => {
 
   it('switches the status filter and resets paging', () => {
     renderWithProviders(<ProposalsIndexPage />, {
+      wrapper: ProposalReviewProviders,
       initialEntries: ['/proposals'],
     });
 
@@ -130,6 +140,7 @@ describe('ProposalsIndexPage', () => {
 
   it('navigates to the detail page on row click', () => {
     renderWithProviders(<ProposalsIndexPage />, {
+      wrapper: ProposalReviewProviders,
       initialEntries: ['/proposals'],
     });
 
@@ -140,6 +151,7 @@ describe('ProposalsIndexPage', () => {
 
   it('quick-approves a row without navigating', async () => {
     renderWithProviders(<ProposalsIndexPage />, {
+      wrapper: ProposalReviewProviders,
       initialEntries: ['/proposals'],
     });
 
@@ -161,6 +173,7 @@ describe('ProposalsIndexPage', () => {
       new Error('proposal 2 is approved, not pending'),
     );
     renderWithProviders(<ProposalsIndexPage />, {
+      wrapper: ProposalReviewProviders,
       initialEntries: ['/proposals'],
     });
 
@@ -177,6 +190,7 @@ describe('ProposalsIndexPage', () => {
 
   it('triggers manual generation from the button', async () => {
     renderWithProviders(<ProposalsIndexPage />, {
+      wrapper: ProposalReviewProviders,
       initialEntries: ['/proposals'],
     });
 
@@ -196,6 +210,7 @@ describe('ProposalsIndexPage', () => {
       new Error("No background job named 'improvement-proposals'"),
     );
     renderWithProviders(<ProposalsIndexPage />, {
+      wrapper: ProposalReviewProviders,
       initialEntries: ['/proposals'],
     });
 
@@ -212,6 +227,7 @@ describe('ProposalsIndexPage', () => {
   it('polls proposals and counts every 60 seconds', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     renderWithProviders(<ProposalsIndexPage />, {
+      wrapper: ProposalReviewProviders,
       initialEntries: ['/proposals'],
     });
     await waitFor(() => expect(mockCounts).toHaveBeenCalledTimes(1));

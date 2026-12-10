@@ -36,6 +36,7 @@ import { NotificationBar } from './components/NotificationBar';
 import { NotificationProvider } from './context/NotificationContext';
 import { AssistantDock } from './components/AssistantDock';
 import { PageRefreshProvider } from './context/PageRefreshContext';
+import { ProposalCountsProvider } from './context/ProposalCountsContext';
 
 function LegacyProfileRedirect() {
   const { id } = useParams();
@@ -222,7 +223,9 @@ function Dashboard() {
 export default function App() {
   return (
     <PageRefreshProvider>
-      <Dashboard />
+      <ProposalCountsProvider>
+        <Dashboard />
+      </ProposalCountsProvider>
     </PageRefreshProvider>
   );
 }

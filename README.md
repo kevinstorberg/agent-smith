@@ -739,6 +739,8 @@ and job improvement proposals remain in their separate Operations review queue.
 Red badges beside **Proposed action items** and Operations **Proposals** show pending
 review counts. They disappear at zero; opening a page does not clear proposals.
 Counts refresh after reviews and every 15 seconds while the app is visible.
+Navigation and review pages share these aggregate reads; proposal content and decisions
+continue to use their separate Action Item and harness APIs.
 
 Before upgrading to the independent review schema, stop all application instances that can
 generate or decide proposals, then apply the migration through the confirmed database workflow

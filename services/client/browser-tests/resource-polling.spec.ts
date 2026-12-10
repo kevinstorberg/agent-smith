@@ -64,7 +64,20 @@ const views: PollingView[] = [
     name: 'proposals',
     path: '/proposals?q=review&limit=25&offset=50',
     endpoint: '/api/proposals',
-    related: [['/api/proposals/counts', {}]],
+    related: [
+      ['/api/proposals/counts', { pending: 0, approved: 0, rejected: 0 }],
+    ],
+  },
+  {
+    name: 'action item proposals',
+    path: '/action-items/proposals?q=review&limit=25&offset=50',
+    endpoint: '/api/action-item-proposals',
+    related: [
+      [
+        '/api/action-item-proposals/counts',
+        { pending: 0, approved: 0, rejected: 0, superseded: 0 },
+      ],
+    ],
   },
   {
     name: 'audit',

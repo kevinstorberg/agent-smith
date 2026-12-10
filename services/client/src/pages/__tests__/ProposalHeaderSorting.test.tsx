@@ -1,3 +1,4 @@
+import { ProposalReviewProviders } from '../../test-utils/ProposalReviewProviders';
 import {
   act,
   fireEvent,
@@ -14,6 +15,7 @@ import { ProposalsIndexPage } from '../ProposalsIndexPage';
 
 vi.mock('../../api', () => ({
   api: {
+    actionItemProposals: { counts: vi.fn() },
     proposals: {
       list: vi.fn(),
       counts: vi.fn(),
@@ -35,6 +37,12 @@ const button = (name: string) => within(header(name)).getByRole('button');
 beforeEach(() => {
   document.cookie = 'agent-smith.ui.v1=; Path=/; Max-Age=0';
   vi.resetAllMocks();
+  vi.mocked(api.actionItemProposals.counts).mockResolvedValue({
+    pending: 0,
+    approved: 0,
+    rejected: 0,
+    superseded: 0,
+  });
   vi.mocked(api.proposals.list).mockResolvedValue(response('Accepted row'));
   vi.mocked(api.proposals.counts).mockResolvedValue({
     pending: 30,
@@ -53,6 +61,7 @@ it.each([
   'toggles %s globally at page zero while preserving filters and controls',
   async (label, first, second) => {
     renderWithProviders(<ProposalsIndexPage />, {
+      wrapper: ProposalReviewProviders,
       initialEntries: [
         '/proposals?status=pending&q=release&sort=kind_desc&offset=20&keep=1',
       ],
@@ -107,6 +116,7 @@ it('keeps accepted rows quiet and focused while disabling stale review actions a
         : Promise.resolve(response('Accepted row')),
   );
   renderWithProviders(<ProposalsIndexPage />, {
+    wrapper: ProposalReviewProviders,
     initialEntries: ['/proposals'],
   });
   await screen.findByText('Accepted row');
@@ -153,6 +163,7 @@ it('retains headers through failure, announces retry, and accepts an empty resul
     .mockRejectedValueOnce(new Error('Unavailable'))
     .mockReturnValueOnce(retry);
   renderWithProviders(<ProposalsIndexPage />, {
+    wrapper: ProposalReviewProviders,
     initialEntries: ['/proposals'],
   });
   await screen.findByRole('alert');

@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../api';
-import type { Proposal, ProposalCounts } from '../api';
+import type { Proposal } from '../api';
 import { Pagination } from '../components/Pagination';
 import { FilterBar } from '../components/FilterBar';
 import { DateCell } from '../components/table';
 import { ScrollableTable } from '../components/ScrollableTable';
 import { SortableHeader } from '../components/table/SortableHeader';
 import { useNotification } from '../context/useNotification';
-import { usePageRefresh } from '../context/usePageRefresh';
+import {
+  useProposalCounts,
+  useRefreshProposalCounts,
+} from '../context/useProposalCounts';
 import { usePagination } from '../hooks/usePagination';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { usePolling } from '../hooks/usePolling';
@@ -21,11 +24,12 @@ export function ProposalsIndexPage() {
   const preferences = useViewPreferences('proposals');
   const { status: statusFilter, q: query, sort } = preferences.values;
   const debouncedQuery = useDebouncedValue(query);
-  const [counts, setCounts] = useState<ProposalCounts | null>(null);
+  const countRead = useProposalCounts().harness;
+  const counts = countRead.error ? null : countRead.data;
   const [generating, setGenerating] = useState(false);
   const navigate = useNavigate();
   const { notify } = useNotification();
-  const { refreshPage } = usePageRefresh();
+  const refreshCounts = useRefreshProposalCounts();
 
   const [busyIds, setBusyIds] = useState<Set<number>>(new Set());
   const {
@@ -63,23 +67,9 @@ export function ProposalsIndexPage() {
       mounted.current = false;
     };
   }, []);
-  const loadCounts = useCallback(async () => {
-    try {
-      setCounts(await api.proposals.counts());
-    } catch {
-      setCounts(null);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadCounts();
-  }, [loadCounts]);
-  usePolling(
-    async () => {
-      await Promise.all([refresh({ showLoading: false }), loadCounts()]);
-    },
-    { enabled: busyIds.size === 0 },
-  );
+  usePolling(() => refresh({ showLoading: false }), {
+    enabled: busyIds.size === 0,
+  });
   const updating =
     loading || (!error && !dataCurrent) || query !== debouncedQuery;
   const accepted = !error && !updating;
@@ -90,7 +80,6 @@ export function ProposalsIndexPage() {
       await api.proposals[action](proposal.id);
       if (!mounted.current) return;
       await latestRefresh.current({ showLoading: false });
-      await loadCounts();
       if (mounted.current)
         notify(
           `${proposal.target_name}: ${action === 'approve' ? 'applied' : 'rejected'}`,
@@ -103,7 +92,7 @@ export function ProposalsIndexPage() {
           'error',
         );
     } finally {
-      refreshPage();
+      refreshCounts();
       if (mounted.current)
         setBusyIds((prev) => {
           const next = new Set(prev);

@@ -1,3 +1,4 @@
+import { ProposalReviewProviders } from '../../test-utils/ProposalReviewProviders';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../test-utils';
@@ -13,6 +14,7 @@ import {
 
 vi.mock('../../api', () => ({
   api: {
+    actionItemProposals: { counts: vi.fn() },
     audit: { list: vi.fn(), counts: vi.fn() },
     proposals: {
       list: vi.fn(),
@@ -27,6 +29,12 @@ vi.mock('../../api', () => ({
 beforeEach(() => {
   document.cookie = 'agent-smith.ui.v1=; Path=/; Max-Age=0';
   vi.clearAllMocks();
+  vi.mocked(api.actionItemProposals.counts).mockResolvedValue({
+    pending: 0,
+    approved: 0,
+    rejected: 0,
+    superseded: 0,
+  });
   vi.mocked(api.audit.list).mockResolvedValue({ items: [], total: 100 });
   vi.mocked(api.audit.counts).mockResolvedValue({
     claude: 0,
@@ -155,6 +163,7 @@ describe('Operations preference consumers', () => {
   it.each(cases)(
     'restores $name criteria and page before the first request and updates only that view',
     async ({
+      name,
       view,
       route,
       list,
@@ -165,7 +174,10 @@ describe('Operations preference consumers', () => {
       updatedExpected,
     }) => {
       document.cookie = cookie();
-      renderWithProviders(view, { initialEntries: [route] });
+      renderWithProviders(view, {
+        wrapper: name === 'Proposals' ? ProposalReviewProviders : undefined,
+        initialEntries: [route],
+      });
       await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
       expect(list).toHaveBeenCalledWith(...expected);
       const dropdown = screen.queryByRole('combobox', { name: sortLabel });

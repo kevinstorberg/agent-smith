@@ -6,7 +6,7 @@ import {
   type ActionItemProposalPlacement,
 } from '../api';
 import { usePageLifetime } from './usePageLifetime';
-import { usePageRefresh } from '../context/usePageRefresh';
+import { useRefreshProposalCounts } from '../context/useProposalCounts';
 
 export function useActionItemProposalDecision({
   refresh,
@@ -23,7 +23,7 @@ export function useActionItemProposalDecision({
   focusFallback?: RefObject<HTMLElement | null>;
 }) {
   const isCurrent = usePageLifetime();
-  const { refreshPage } = usePageRefresh();
+  const refreshCounts = useRefreshProposalCounts();
   const writing = useRef(false);
   const [pendingId, setPendingId] = useState<number | null>(null);
   const [error, setError] = useState<Error | null>(null);
@@ -99,7 +99,7 @@ export function useActionItemProposalDecision({
       if (isCurrent())
         setError(cause instanceof Error ? cause : new Error(String(cause)));
     } finally {
-      refreshPage();
+      refreshCounts();
       writing.current = false;
       if (isCurrent()) {
         restore.current = true;

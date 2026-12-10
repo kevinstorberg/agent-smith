@@ -10,6 +10,7 @@ import {
 import { MemoryRouter, useNavigate } from 'react-router';
 import userEvent from '@testing-library/user-event';
 import { Sidebar } from '../Sidebar';
+import { ProposalCountsProvider } from '../../context/ProposalCountsContext';
 import { PageRefreshProvider } from '../../context/PageRefreshContext';
 import { usePageRefresh } from '../../context/usePageRefresh';
 
@@ -34,10 +35,18 @@ vi.mock('../../context/useNotification', () => ({
 
 import { api } from '../../api';
 
+function CountedSidebar() {
+  return (
+    <ProposalCountsProvider>
+      <Sidebar />
+    </ProposalCountsProvider>
+  );
+}
+
 function renderSidebar(path = '/') {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <Sidebar />
+      <CountedSidebar />
     </MemoryRouter>,
   );
 }
@@ -122,7 +131,7 @@ describe('Sidebar', () => {
     render(
       <MemoryRouter>
         <PageRefreshProvider>
-          <Sidebar />
+          <CountedSidebar />
           <Refresh />
         </PageRefreshProvider>
       </MemoryRouter>,
@@ -363,7 +372,7 @@ describe('Sidebar', () => {
     }
     render(
       <MemoryRouter initialEntries={['/profiles/profile-id']}>
-        <Sidebar />
+        <CountedSidebar />
         <RouteControls />
       </MemoryRouter>,
     );

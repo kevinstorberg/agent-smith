@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useRef } from 'react';
 import { Link } from 'react-router';
 import { api } from '../api';
 import type { ActionItemProposal } from '../api';
@@ -14,6 +14,7 @@ import { Pagination } from '../components/Pagination';
 import { DateCell } from '../components/table';
 import { ACTION_ITEM_PROPOSAL_STATUSES } from '../constants';
 import { useNotification } from '../context/useNotification';
+import { useProposalCounts } from '../context/useProposalCounts';
 import { useActionItemProposalDecision } from '../hooks/useActionItemProposalDecision';
 import { useApiRead } from '../hooks/useApiRead';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
@@ -41,18 +42,13 @@ export function ActionItemProposalsIndexPage() {
     10,
     { ...preferences.pagination, enabled: q === query, clampOffset: true },
   );
-  const counts = useApiRead(
-    useCallback(() => api.actionItemProposals.counts(), []),
-  );
+  const counts = useProposalCounts().actionItems;
   const hasPending = proposals.items.some(
     (proposal) => proposal.status === 'pending',
   );
   const catalog = useApiRead(api.actionItemEpics.list, { enabled: hasPending });
   const refresh = async () => {
-    await Promise.all([
-      proposals.refresh({ showLoading: false }),
-      counts.refresh({ showLoading: false }),
-    ]);
+    await proposals.refresh({ showLoading: false });
   };
   const updating = proposals.loading || !proposals.dataCurrent || q !== query;
   const review = useActionItemProposalDecision({

@@ -3,7 +3,7 @@ import { Link, NavLink, useLocation } from 'react-router';
 import { api } from '../api';
 import { TYPE_PATHS } from '../constants';
 import { useNotification } from '../context/useNotification';
-import { usePendingProposalCount } from '../hooks/usePendingProposalCount';
+import { useProposalCounts } from '../context/useProposalCounts';
 
 const NAV_SECTIONS = [
   {
@@ -87,7 +87,10 @@ function navClass({ isActive }: { isActive: boolean }): string {
 function proposalCountDescription({
   count,
   error,
-}: ReturnType<typeof usePendingProposalCount>): string {
+}: {
+  count: number | null;
+  error: string | null;
+}): string {
   if (count === null)
     return error
       ? 'Pending proposal count unavailable'
@@ -97,10 +100,15 @@ function proposalCountDescription({
 
 export function Sidebar() {
   const { pathname } = useLocation();
-  const actionItemCount = usePendingProposalCount(
-    api.actionItemProposals.counts,
-  );
-  const harnessCount = usePendingProposalCount(api.proposals.counts);
+  const counts = useProposalCounts();
+  const actionItemCount = {
+    count: counts.actionItems.data?.pending ?? null,
+    error: counts.actionItems.error,
+  };
+  const harnessCount = {
+    count: counts.harness.data?.pending ?? null,
+    error: counts.harness.error,
+  };
   const proposalCounts: Partial<Record<string, typeof actionItemCount>> = {
     '/action-items/proposals': actionItemCount,
     '/proposals': harnessCount,
