@@ -35,7 +35,7 @@ afterAll(() => {
   }
 });
 
-it('changes height and restores it without replacing the live composer', () => {
+it('opens a full-screen modal without replacing the live composer', () => {
   render(
     <FeedPanel label="Test feed">
       <textarea aria-label="Draft" defaultValue="Unsent text" />
@@ -43,13 +43,10 @@ it('changes height and restores it without replacing the live composer', () => {
   );
   const input = screen.getByRole('textbox', { name: 'Draft' });
   const panel = screen.getByRole('region', { name: 'Test feed' });
-  fireEvent.change(screen.getByRole('slider', { name: 'Test feed height' }), {
-    target: { value: '800' },
-  });
-  expect(panel).toHaveStyle({ height: '800px' });
-  fireEvent.click(screen.getByRole('button', { name: 'Expand view' }));
+  expect(screen.queryByRole('slider')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Full screen' }));
   const dialog = screen.getByRole('dialog', {
-    name: 'Test feed expanded view',
+    name: 'Test feed full screen',
   });
   expect(dialog).toContainElement(input);
   expect(screen.getByRole('textbox', { name: 'Draft' })).toBe(input);
@@ -57,8 +54,8 @@ it('changes height and restores it without replacing the live composer', () => {
   fireEvent(dialog, new Event('cancel', { cancelable: true }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(screen.getByRole('textbox', { name: 'Draft' })).toBe(input);
-  expect(panel).toHaveStyle({ height: '800px' });
-  expect(screen.getByRole('button', { name: 'Expand view' })).toHaveFocus();
+  expect(panel.style.height).toBe('');
+  expect(screen.getByRole('button', { name: 'Full screen' })).toHaveFocus();
 });
 
 it('does not submit its surrounding form when switching views', () => {
@@ -70,23 +67,7 @@ it('does not submit its surrounding form when switching views', () => {
       </FeedPanel>
     </form>,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Expand view' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Restore view' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Full screen' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close full screen' }));
   expect(submit).not.toHaveBeenCalled();
-});
-
-it('captures a native resize before the observer reports the new height', () => {
-  render(
-    <FeedPanel label="Test feed">
-      <p>History</p>
-    </FeedPanel>,
-  );
-  const panel = screen.getByRole('region', { name: 'Test feed' });
-  vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue(
-    new DOMRect(0, 0, 600, 920),
-  );
-  panel.style.height = '920px';
-  fireEvent.click(screen.getByRole('button', { name: 'Expand view' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Restore view' }));
-  expect(panel).toHaveStyle({ height: '920px' });
 });

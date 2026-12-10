@@ -1,49 +1,75 @@
-.feed-panel-host {
-  flex: 1;
+.feed-panel-host,
+.feed-panel-content {
   min-width: 0;
+  width: 100%;
+}
+
+.chat-page:has(.feed-panel-host),
+.news-feed-page:has(.feed-panel-host) {
+  flex: none;
+}
+
+.feed-panel-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .chat-room.feed-panel {
-  width: 100%;
+  grid-area: 1 / 1;
+  display: block;
   min-width: 0;
-  min-height: 320px;
-  max-height: 1600px;
-  resize: vertical;
-  overflow: auto;
-  overscroll-behavior: contain;
+  min-height: 0;
+  overflow: visible;
 }
 
-.feed-panel-tools {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  flex-shrink: 0;
+.feed-panel-toggle {
+  grid-area: 1 / 1;
   position: sticky;
-  top: 0;
-  z-index: 2;
-  padding: 8px 12px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-}
-
-.feed-panel-height {
-  display: flex;
+  top: 8px;
+  align-self: start;
+  justify-self: end;
+  margin: 8px 8px 0 0;
+  z-index: 3;
+  display: inline-flex;
   align-items: center;
-  flex: 1;
-  gap: 8px;
-  min-width: 160px;
-  max-width: 300px;
-  color: var(--text-muted);
-  font-size: var(--font-sm);
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
 }
 
-.feed-panel-height input {
-  flex: 1;
-  min-width: 60px;
-  width: 100%;
-  accent-color: var(--info);
+.feed-panel > :first-child {
+  padding-right: 56px;
+}
+
+.feed-panel .chat-transcript-area {
+  display: block;
+  contain: none;
+  min-height: 0;
+}
+
+.feed-panel .chat-transcript,
+.feed-panel .chat-room-context,
+.chat-layout:has(.feed-panel-host) > .chat-room-list {
+  contain: none;
+  max-height: none;
+  overflow: visible;
+}
+
+.feed-panel .chat-jump {
+  position: sticky;
+  display: block;
+  width: max-content;
+  margin-inline: auto;
+  left: auto;
+  transform: none;
+}
+
+.chat-layout:has(.feed-panel-host) > .chat-room-list {
+  min-width: 0;
+  max-width: 100%;
+  align-self: start;
 }
 
 .feed-panel-dialog {
@@ -58,6 +84,7 @@
   border: 0;
   color: var(--text);
   background: var(--surface);
+  overflow: hidden;
 }
 
 .feed-panel-dialog > .feed-panel-content {
@@ -65,10 +92,9 @@
 }
 
 .chat-room.feed-panel.feed-panel-expanded {
-  min-height: 0;
-  max-height: none;
   border-radius: 0;
-  resize: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 body:has(.feed-panel-dialog[open]) {

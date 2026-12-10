@@ -90,7 +90,7 @@ export function ChatPage() {
     latestRoomsRefresh.current = refresh;
   }, [refresh]);
   const { notify } = useNotification();
-  const pane = useRef<HTMLDivElement>(null);
+  const pane = useRef<HTMLElement>(null);
   const readMessages = useCallback(
     (query: FeedPageQuery) => {
       if (selectedRoomId === null)
@@ -386,7 +386,11 @@ export function ChatPage() {
       </FilterBar>
 
       {showCreate && (
-        <form className="card chat-create" onSubmit={createRoom}>
+        <form
+          aria-label="New chat room"
+          className="card chat-create"
+          onSubmit={createRoom}
+        >
           <label className="form-label" htmlFor="chat-topic">
             Topic
           </label>
@@ -559,7 +563,11 @@ export function ChatPage() {
               )}
 
               {editing && (
-                <form className="card chat-create" onSubmit={saveRoomEdit}>
+                <form
+                  aria-label="Edit chat room"
+                  className="card chat-create"
+                  onSubmit={saveRoomEdit}
+                >
                   <label className="form-label" htmlFor="chat-edit-topic">
                     Topic
                   </label>

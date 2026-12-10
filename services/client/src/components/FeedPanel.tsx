@@ -1,18 +1,26 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { createPortal } from 'react-dom';
+import { FeedViewportContext } from '../context/FeedViewportContext';
 import './feedPanel.css';
-
-const MIN_HEIGHT = 320;
-const MAX_HEIGHT = 1600;
 
 export function FeedPanel({
   children,
   label,
   className = '',
+  viewportRef,
 }: {
   children: ReactNode;
   label: string;
   className?: string;
+  viewportRef?: RefObject<HTMLElement | null>;
 }) {
   const [mount] = useState(() => {
     const element = document.createElement('div');
@@ -21,17 +29,32 @@ export function FeedPanel({
   });
   const inline = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const panel = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const previousMode = useRef(false);
   const [expanded, setExpanded] = useState(false);
-  const [height, setHeight] = useState(640);
+  const inlineScroll = useRef(0);
+  const expandedScroll = useRef(0);
+  const getViewport = useCallback(
+    () =>
+      expanded
+        ? panel.current
+        : (inline.current?.closest<HTMLElement>('#main-content') ??
+          panel.current),
+    [expanded],
+  );
+  useImperativeHandle(viewportRef, () => {
+    const element = getViewport();
+    if (!element) throw new Error('The feed viewport is not mounted.');
+    return element;
+  }, [getViewport]);
 
   useLayoutEffect(() => {
     const target = expanded ? dialog.current : inline.current;
     if (!target || !dialog.current)
       throw new Error('The feed view container is missing.');
     // A stable portal target preserves recording, focusable elements and transcript state.
+    const pageViewport = inline.current?.closest<HTMLElement>('#main-content');
     const positions = [mount, ...mount.querySelectorAll<HTMLElement>('*')]
       .filter((element) => element.scrollTop || element.scrollLeft)
       .map((element) => ({
@@ -48,21 +71,12 @@ export function FeedPanel({
       element.scrollTop = top;
       element.scrollLeft = left;
     }
+    if (expanded && panel.current)
+      panel.current.scrollTop = expandedScroll.current;
+    else if (previousMode.current && pageViewport)
+      pageViewport.scrollTop = inlineScroll.current;
     previousMode.current = expanded;
   }, [expanded, mount]);
-
-  useLayoutEffect(() => {
-    if (expanded || !panel.current || typeof ResizeObserver === 'undefined')
-      return;
-    const element = panel.current;
-    const observer = new ResizeObserver(() => {
-      if (element.closest('dialog[open]')) return;
-      const measured = Math.round(element.getBoundingClientRect().height);
-      if (measured >= MIN_HEIGHT && measured <= MAX_HEIGHT) setHeight(measured);
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [expanded]);
 
   useLayoutEffect(
     () => () => {
@@ -73,8 +87,15 @@ export function FeedPanel({
 
   function toggleView() {
     if (!expanded && panel.current) {
-      const measured = Math.round(panel.current.getBoundingClientRect().height);
-      if (measured >= MIN_HEIGHT && measured <= MAX_HEIGHT) setHeight(measured);
+      const page = inline.current?.closest<HTMLElement>('#main-content');
+      if (page) {
+        inlineScroll.current = page.scrollTop;
+        expandedScroll.current = Math.max(
+          0,
+          page.getBoundingClientRect().top -
+            panel.current.getBoundingClientRect().top,
+        );
+      }
     }
     setExpanded((current) => !current);
   }
@@ -85,7 +106,7 @@ export function FeedPanel({
       <dialog
         ref={dialog}
         className="feed-panel-dialog"
-        aria-label={`${label} expanded view`}
+        aria-label={`${label} full screen`}
         onCancel={(event) => {
           event.preventDefault();
           setExpanded(false);
@@ -95,39 +116,44 @@ export function FeedPanel({
         }}
       />
       {createPortal(
-        <section
-          ref={panel}
-          aria-label={label}
-          className={`chat-room feed-panel ${className}${expanded ? ' feed-panel-expanded' : ''}`}
-          style={{ height: expanded ? '100%' : height }}
-        >
-          <div className="feed-panel-tools">
-            {!expanded && (
-              <label className="feed-panel-height">
-                <span>Feed height</span>
-                <input
-                  type="range"
-                  aria-label={`${label} height`}
-                  min={MIN_HEIGHT}
-                  max={MAX_HEIGHT}
-                  step={20}
-                  value={height}
-                  onChange={(event) => setHeight(Number(event.target.value))}
-                />
-              </label>
-            )}
-            <button
-              ref={toggle}
-              type="button"
-              className="btn"
-              aria-expanded={expanded}
-              onClick={toggleView}
+        <FeedViewportContext.Provider value={getViewport}>
+          <button
+            ref={toggle}
+            type="button"
+            className="btn feed-panel-toggle"
+            aria-label={expanded ? 'Close full screen' : 'Full screen'}
+            title={expanded ? 'Close full screen' : 'Full screen'}
+            aria-expanded={expanded}
+            onClick={toggleView}
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
             >
-              {expanded ? 'Restore view' : 'Expand view'}
-            </button>
+              <path
+                d={
+                  expanded
+                    ? 'M6 6l12 12M18 6L6 18'
+                    : 'M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5'
+                }
+              />
+            </svg>
+          </button>
+          <div
+            ref={panel}
+            role="region"
+            tabIndex={0}
+            aria-label={label}
+            className={`chat-room feed-panel ${className}${expanded ? ' feed-panel-expanded' : ''}`}
+          >
+            {children}
           </div>
-          {children}
-        </section>,
+        </FeedViewportContext.Provider>,
         mount,
       )}
     </>

@@ -1,4 +1,6 @@
 import {
+  useCallback,
+  useContext,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
@@ -6,6 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { FeedViewportContext } from '../context/FeedViewportContext';
 
 export function TranscriptScroll({
   children,
@@ -20,20 +23,25 @@ export function TranscriptScroll({
   sentMessageId?: string | number | null;
   label: string;
   className?: string;
-  viewportRef?: RefObject<HTMLDivElement | null>;
+  viewportRef?: RefObject<HTMLElement | null>;
 }) {
   const transcript = useRef<HTMLDivElement>(null);
+  const feedViewport = useContext(FeedViewportContext);
+  const getViewport = useCallback(
+    () => feedViewport?.() ?? transcript.current,
+    [feedViewport],
+  );
   useImperativeHandle(viewportRef, () => {
-    const element = transcript.current;
+    const element = getViewport();
     if (!element) throw new Error('The transcript viewport is not mounted.');
     return element;
-  }, []);
+  }, [getViewport]);
   const handledSend = useRef<string | number | null>(null);
   const displayed = useRef<string | number | null>(null);
   const [atBottom, setAtBottom] = useState(true);
 
   useLayoutEffect(() => {
-    const element = transcript.current;
+    const element = getViewport();
     const changed =
       displayed.current === null || displayed.current !== revision;
     displayed.current = revision;
@@ -44,10 +52,21 @@ export function TranscriptScroll({
       element.scrollTop = element.scrollHeight;
       if (sent) setAtBottom(true);
     }
-  }, [revision, sentMessageId, atBottom]);
+  }, [revision, sentMessageId, atBottom, getViewport]);
+
+  useLayoutEffect(() => {
+    const element = getViewport();
+    if (!element) return;
+    const update = () =>
+      setAtBottom(
+        element.scrollHeight - element.scrollTop - element.clientHeight <= 80,
+      );
+    element.addEventListener('scroll', update);
+    return () => element.removeEventListener('scroll', update);
+  }, [getViewport]);
 
   function jumpToLatest() {
-    const element = transcript.current;
+    const element = getViewport();
     if (!element) return;
     element.scrollTop = element.scrollHeight;
     setAtBottom(true);
@@ -62,13 +81,6 @@ export function TranscriptScroll({
         aria-label={label}
         tabIndex={0}
         ref={transcript}
-        onScroll={(event) => {
-          const element = event.currentTarget;
-          setAtBottom(
-            element.scrollHeight - element.scrollTop - element.clientHeight <=
-              80,
-          );
-        }}
       >
         {children}
       </div>

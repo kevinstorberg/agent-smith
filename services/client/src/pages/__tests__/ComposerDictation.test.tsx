@@ -495,7 +495,7 @@ describe('composer dictation', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     renderWithProviders(<NewsFeedPage />);
     await screen.findByText(/No updates yet/);
-    const feed = screen.getByRole('region', { name: 'News feed updates' });
+    const feed = screen.getByRole('region', { name: 'News Feed' });
     Object.defineProperties(feed, {
       scrollHeight: { value: 1000 },
       clientHeight: { value: 200 },
