@@ -205,6 +205,33 @@ def test_selected_schema_survives_the_model_window_whole_above_preview_limit():
     assert json.loads(prompt[-1].content) == schema
 
 
+@pytest.mark.parametrize("status", ["completed", "uncertain"])
+def test_interrupted_calls_keep_authoritative_receipts_in_short_conversations(status):
+    messages = [
+        HumanMessage(content="Create one item"),
+        AIMessage(
+            content="",
+            tool_calls=[
+                {
+                    "id": "interrupted",
+                    "name": "call_mcp_tool",
+                    "args": {"key": "create", "arguments": {"title": "Only once"}},
+                }
+            ],
+        ),
+        HumanMessage(content="What happened?"),
+    ]
+    receipt = {"id": "durable-outcome", "name": "Create item", "status": status}
+    prompt = model_context(messages, "system", [], [receipt])
+    assert "durable-outcome" in prompt[0].content
+    assert status in prompt[0].content
+    assert "omitted automatically" not in prompt[0].content
+    assert any(
+        isinstance(message, ToolMessage) and message.tool_call_id == "interrupted"
+        for message in prompt
+    )
+
+
 @pytest.mark.parametrize(
     "value",
     [None, 4, {}, [], "x" * 501],
