@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Annotated, Literal
 
 import psycopg2
 from fastapi import APIRouter, HTTPException, Path, Query
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from services.config import DEVICE_NAME
 from services.jobs.models.config import (
+    JobConfigNotFoundError,
     create_config,
     delete_config,
     get_config,
@@ -31,7 +33,8 @@ from services.jobs.models.job import (
     update_job,
 )
 from services.api.models.shared.listing import sort_pattern
-from services.jobs.scoping import job_targets
+from services.jobs.devices import creation_devices, validate_config
+from services.jobs.scoping import with_device_status
 from services.jobs.schedule import parse_interval
 from services.jobs.scheduler import execute_job
 from services.jobs.service import create_job_with_default_config, validate_input_params
@@ -47,7 +50,7 @@ router = APIRouter()
 
 
 def _with_configs(job: dict) -> dict:
-    return {**job, "configs": list_configs(job["id"])}
+    return with_device_status(job, DEVICE_NAME, configs=list_configs(job["id"]))
 
 
 def _job_detail(job_id: int) -> dict:
@@ -87,22 +90,26 @@ def for_graph(
     for config in list_configs_for_jobs(list(grouped)):
         grouped[config["job_id"]].append(config)
     items = [
-        {
-            **job,
-            "configs": grouped[job["id"]],
-            "runs_on_device": bool(job_targets(grouped[job["id"]], DEVICE_NAME)),
-        }
-        for job in jobs
+        with_device_status(job, DEVICE_NAME, configs=grouped[job["id"]]) for job in jobs
     ]
     return list_response(items, len(items))
 
 
 class JobCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1)
     schedule_config: dict
     input_params: dict
     description: str | None = None
-    device_scope: Literal["all_devices", "this_device"] = "all_devices"
+    device_scope: Literal["all_devices", "this_device", "selected_devices"] = (
+        "this_device"
+    )
+    allowed_devices: list[str] | None = None
+
+    @model_validator(mode="after")
+    def _valid_devices(self):
+        creation_devices(self.device_scope, self.allowed_devices, DEVICE_NAME)
+        return self
 
     @field_validator("schedule_config")
     @classmethod
@@ -125,7 +132,9 @@ def create(body: JobCreateRequest):
             body.schedule_config,
             body.input_params,
             body.description,
-            device=DEVICE_NAME if body.device_scope == "this_device" else "*",
+            devices=creation_devices(
+                body.device_scope, body.allowed_devices, DEVICE_NAME
+            ),
         )
     except psycopg2.IntegrityError:
         raise HTTPException(
@@ -226,30 +235,54 @@ def execution_one(job_id: int, execution_id: int):
 
 
 class ConfigCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     device: str = "*"
     repo: str = "*"
-    enabled: bool = True
-    exclude: bool = False
+    enabled: bool = Field(True, strict=True)
+    exclude: bool = Field(False, strict=True)
+
+    @model_validator(mode="after")
+    def _valid_config(self):
+        validate_config(self.model_dump())
+        return self
+
+
+def _change_config(operation: Callable[[], object]) -> None:
+    try:
+        operation()
+    except (JobConfigNotFoundError, JobNotFoundError) as error:
+        raise HTTPException(status_code=404, detail=str(error)) from None
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
 
 
 @router.post("/{job_id}/configs", status_code=201)
-def add_config(job_id: int, body: ConfigCreateRequest):
+def add_config(job_id: Annotated[int, Path(gt=0)], body: ConfigCreateRequest):
     require_found(get_job(job_id), "Job", job_id)
-    create_config(
-        job_id=job_id,
-        device=body.device,
-        repo=body.repo,
-        enabled=body.enabled,
-        exclude=body.exclude,
+    _change_config(
+        lambda: create_config(
+            job_id=job_id,
+            device=body.device,
+            repo=body.repo,
+            enabled=body.enabled,
+            exclude=body.exclude,
+        )
     )
     return list_configs(job_id)
 
 
 class ConfigUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     device: str | None = None
     repo: str | None = None
-    enabled: bool | None = None
-    exclude: bool | None = None
+    enabled: bool | None = Field(None, strict=True)
+    exclude: bool | None = Field(None, strict=True)
+
+    @field_validator("device", "repo", "enabled", "exclude", mode="before")
+    @classmethod
+    def _valid_field(cls, value, info):
+        validate_config({info.field_name: value})
+        return value
 
 
 def _require_config_of_job(job_id: int, config_id: int) -> dict:
@@ -263,14 +296,20 @@ def _require_config_of_job(job_id: int, config_id: int) -> dict:
 
 
 @router.patch("/{job_id}/configs/{config_id}")
-def patch_config(job_id: int, config_id: int, body: ConfigUpdateRequest):
+def patch_config(
+    job_id: Annotated[int, Path(gt=0)],
+    config_id: Annotated[int, Path(gt=0)],
+    body: ConfigUpdateRequest,
+):
     _require_config_of_job(job_id, config_id)
-    update_config(config_id, **update_fields(body))
+    _change_config(lambda: update_config(config_id, **update_fields(body)))
     return list_configs(job_id)
 
 
 @router.delete("/{job_id}/configs/{config_id}")
-def remove_config(job_id: int, config_id: int):
+def remove_config(
+    job_id: Annotated[int, Path(gt=0)], config_id: Annotated[int, Path(gt=0)]
+):
     _require_config_of_job(job_id, config_id)
-    delete_config(config_id)
+    _change_config(lambda: delete_config(config_id))
     return delete_response(config_id)

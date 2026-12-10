@@ -9,6 +9,7 @@ Scoping is an execution-time concern: the scheduler asks "should this job run
 on THIS device?" Jobs are never written to agent config files, so this never
 touches the sync flow.
 """
+
 from __future__ import annotations
 
 # Reuse the harness device-match rule rather than re-implementing it (DRY).
@@ -27,8 +28,7 @@ def resolve_job_targets(job_id: int, device_name: str) -> list[str]:
 
 def job_targets(configs: list[dict], device_name: str) -> list[str]:
     relevant = [
-        c for c in configs
-        if c["enabled"] and _device_matches(c["device"], device_name)
+        c for c in configs if c["enabled"] and _device_matches(c["device"], device_name)
     ]
 
     additive = [c for c in relevant if not c["exclude"]]
@@ -46,3 +46,15 @@ def job_targets(configs: list[dict], device_name: str) -> list[str]:
 def job_runs_on_device(job_id: int, device_name: str) -> bool:
     """Whether the job has at least one in-scope target on this device."""
     return bool(resolve_job_targets(job_id, device_name))
+
+
+def with_device_status(
+    job: dict, device_name: str, *, configs: list[dict] | None = None
+) -> dict:
+    configs = list_configs(job["id"]) if configs is None else configs
+    return {
+        **job,
+        "configs": configs,
+        "device_name": device_name,
+        "runs_on_device": bool(job_targets(configs, device_name)),
+    }

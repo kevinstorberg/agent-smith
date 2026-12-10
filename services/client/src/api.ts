@@ -1084,6 +1084,8 @@ export interface Job {
   created_at: string;
   updated_at: string;
   configs?: JobConfig[];
+  device_name?: string;
+  runs_on_device?: boolean;
 }
 
 export interface JobExecution {
@@ -2032,7 +2034,8 @@ export const api = {
       schedule_config: Record<string, number>;
       input_params?: Record<string, unknown>;
       description?: string | null;
-      device_scope?: 'all_devices' | 'this_device';
+      device_scope?: 'all_devices' | 'this_device' | 'selected_devices';
+      allowed_devices?: string[];
     }) => post<Job>('/jobs', body),
     update: (
       id: number,

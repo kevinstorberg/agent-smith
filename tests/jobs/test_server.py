@@ -1,5 +1,8 @@
 """Tests for the jobs MCP server tools (services/jobs/server.py)."""
+
 from __future__ import annotations
+
+from services.config import DEVICE_NAME
 
 import pytest
 
@@ -29,12 +32,14 @@ def test_job_create_attaches_default_config():
     full = job_get(job["id"])
     assert full["name"] == "JOBTEST MCP Create"
     assert len(full["configs"]) == 1
-    assert full["configs"][0]["device"] == "*"
+    assert full["configs"][0]["device"] == DEVICE_NAME
 
 
 def test_job_create_requires_command():
     with pytest.raises(ValueError):
-        job_create(name="JOBTEST MCP NoCmd", schedule_config={"minutes": 5}, input_params={})
+        job_create(
+            name="JOBTEST MCP NoCmd", schedule_config={"minutes": 5}, input_params={}
+        )
 
 
 def test_job_list_and_update_and_delete():

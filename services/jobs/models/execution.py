@@ -8,6 +8,9 @@ from services.config import DEVICE_NAME
 from services.db import get_connection
 from services.api.models.base import BaseModel
 from services.api.models.shared.listing import bidirectional_sorts, sort_clause
+from services.jobs.models.config import list_configs
+from services.jobs.devices import validate_device
+from services.jobs.scoping import job_targets
 
 
 EXECUTION_SORTS = bidirectional_sorts(
@@ -39,6 +42,8 @@ class JobExecutionModel(BaseModel):
     ) -> int | None:
         """Create a new job execution, tagged with the device that ran it."""
         cls._validate_id(job_id)
+        device_name = DEVICE_NAME if device is None else device
+        validate_device(device_name, allow_all=False)
         with get_connection() as conn:
             # Eligibility cannot change before an admitted execution is visible in history.
             with conn.cursor() as cur:
@@ -49,8 +54,12 @@ class JobExecutionModel(BaseModel):
                 )
                 if cur.fetchone() is None:
                     return None
+            if automatic and not job_targets(
+                list_configs(job_id, conn=conn), device_name
+            ):
+                return None
             return super().create(
-                conn=conn, job_id=job_id, status=status, device=device or DEVICE_NAME
+                conn=conn, job_id=job_id, status=status, device=device_name
             )
 
     @classmethod

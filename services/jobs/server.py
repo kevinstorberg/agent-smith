@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Literal
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from scripts.shared.paths import bootstrap  # noqa: E402
+
 bootstrap()
 
 from services.mcp_observability import ObservedMCP  # noqa: E402
@@ -19,11 +21,16 @@ def job_create(
     schedule_config: dict,
     input_params: dict | None = None,
     description: str = "",
+    device_scope: Literal[
+        "this_device", "all_devices", "selected_devices"
+    ] = "this_device",
+    allowed_devices: list[str] | None = None,
 ) -> dict:
     """Create a background job that runs a shell command or an in-process graph on a fixed interval.
 
-    The job runs everywhere by default (a '*'/'*' config is created); narrow
-    scope with job_add_config.
+    New jobs run only on this device by default. Select selected_devices and
+    pass allowed_devices to permit multiple exact DEVICE_NAME values, or choose
+    all_devices explicitly. Adding a config does not remove an existing '*' rule.
 
     Args:
         name: Unique job name.
@@ -34,16 +41,27 @@ def job_create(
             {"graph_type": "<graph>", "graph_inputs": {...}} (runs a LangGraph
             workflow in-process; inputs are validated against the graph's schema).
         description: Optional human description.
+        device_scope: this_device (default), selected_devices, or all_devices.
+        allowed_devices: Exact device names when scope is selected_devices; [] permits none.
 
     Returns:
         The created job record.
     """
     from services.jobs.models.job import get_job
-    from services.jobs.service import create_job_with_default_config, validate_input_params
+    from services.config import DEVICE_NAME
+    from services.jobs.devices import creation_devices
+    from services.jobs.service import (
+        create_job_with_default_config,
+        validate_input_params,
+    )
 
     validate_input_params(input_params)
     job_id = create_job_with_default_config(
-        name, schedule_config, input_params or {}, empty_to_none(description)
+        name,
+        schedule_config,
+        input_params or {},
+        empty_to_none(description),
+        devices=creation_devices(device_scope, allowed_devices, DEVICE_NAME),
     )
     return get_job(job_id)
 
@@ -64,12 +82,13 @@ def job_list(limit: int = 50, offset: int = 0) -> dict:
 @mcp.tool()
 def job_get(job_id: int) -> dict | None:
     """Get a single job with its device/repo configs attached."""
-    from services.jobs.models.config import list_configs
+    from services.config import DEVICE_NAME
+    from services.jobs.scoping import with_device_status
     from services.jobs.models.job import get_job
 
     job = get_job(job_id)
     if job:
-        job["configs"] = list_configs(job_id)
+        job = with_device_status(job, DEVICE_NAME)
     return job
 
 
@@ -144,7 +163,9 @@ def job_add_config(
     """Add a device/repo scoping config to a job. Returns all configs for the job."""
     from services.jobs.models.config import create_config, list_configs
 
-    create_config(job_id=job_id, device=device, repo=repo, enabled=enabled, exclude=exclude)
+    create_config(
+        job_id=job_id, device=device, repo=repo, enabled=enabled, exclude=exclude
+    )
     return list_configs(job_id)
 
 
