@@ -12,7 +12,10 @@ import { COMPOSER_MAX_LENGTH } from '../constants';
 import type { SpeechRecognitionClient } from '../types/speechRecognition';
 import { DictationDraft } from '../utils/dictationDraft';
 
-export type DictationHandle = { snapshotAndStop: () => string };
+export type DictationHandle = {
+  getSnapshot: () => string;
+  snapshotAndStop: () => string;
+};
 
 type SpeechWindow = Window & {
   SpeechRecognition?: new () => SpeechRecognitionClient;
@@ -67,7 +70,6 @@ export function DictationButton({
     disabled,
     maxLength,
   });
-
   useLayoutEffect(() => {
     speech.current?.edit(value);
     latest.current = { value, onChange, onActiveChange, disabled, maxLength };
@@ -94,6 +96,9 @@ export function DictationButton({
   useImperativeHandle(
     ref,
     () => ({
+      getSnapshot() {
+        return latest.current.value;
+      },
       snapshotAndStop() {
         const snapshot = latest.current.value;
         if (session.current) finish(session.current, true);

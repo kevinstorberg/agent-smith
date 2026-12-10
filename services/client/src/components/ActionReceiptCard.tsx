@@ -1,6 +1,8 @@
 export type AssistantAction = {
   id: string;
   call_id?: string;
+  turn_id?: string;
+  message_id?: number | null;
   name: string;
   status: string;
   arguments: Record<string, unknown>;

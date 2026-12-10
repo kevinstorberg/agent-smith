@@ -44,7 +44,8 @@ export function NewsFeedPage() {
     onActiveChange,
     onKeyDown,
     snapshotAndStop,
-  } = useDictationComposer(body);
+    getSnapshot,
+  } = useDictationComposer(body, setBody);
   const savingRef = useRef(false);
   const submission = useRef<{ signature: string; input: NewsFeedInput } | null>(
     null,
@@ -92,7 +93,8 @@ export function NewsFeedPage() {
 
   async function postUpdate(event: FormEvent) {
     event.preventDefault();
-    if (!body.trim() || (kind === 'handoff' && !handoffTo.trim())) return;
+    if (!getSnapshot().trim() || (kind === 'handoff' && !handoffTo.trim()))
+      return;
     const acknowledged = await withSubmissionLock(savingRef, async () => {
       setSaving(true);
       setPostError(null);

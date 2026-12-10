@@ -29,7 +29,7 @@
   top: 8px;
   align-self: start;
   justify-self: end;
-  margin: 8px 8px 0 0;
+  margin: 16px 16px 0 0;
   z-index: 3;
   display: inline-flex;
   align-items: center;
@@ -40,7 +40,24 @@
 }
 
 .feed-panel > :first-child {
-  padding-right: 56px;
+  padding-right: 68px;
+}
+
+.feed-panel .chat-room-header > div:first-child {
+  flex: 1 1 240px;
+}
+
+.feed-panel .chat-room-actions {
+  justify-content: flex-start;
+}
+
+@media (max-width: 640px) {
+  .feed-panel-toggle {
+    margin: 8px 8px 0 0;
+  }
+  .feed-panel > :first-child {
+    padding-right: 52px;
+  }
 }
 
 .feed-panel .chat-transcript-area {
