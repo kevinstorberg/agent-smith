@@ -6,6 +6,7 @@ roll back on failure, and always return the connection to the pool. The pooling,
 retry/backoff, and libpq tuning live in ``services.db.pool``; this file keeps the
 contract that ~80 call sites depend on unchanged.
 """
+
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -20,6 +21,32 @@ from services.db import pool
 # returned to the pool. Ordinary SQL errors (IntegrityError, ProgrammingError)
 # leave a healthy connection that should be reused after a rollback.
 _CONN_LEVEL_ERRORS = (psycopg2.OperationalError, psycopg2.InterfaceError)
+_ROLLBACK_PROOF = object()
+
+
+def rollback_confirmed(error: BaseException) -> bool:
+    return error.__dict__.get("_agent_smith_rollback") is _ROLLBACK_PROOF
+
+
+def _transaction_state(conn):
+    try:
+        return conn.info.transaction_status if not conn.closed else None
+    except Exception:
+        return None
+
+
+def _active_transaction(conn) -> bool:
+    try:
+        return (
+            _transaction_state(conn)
+            in {
+                extensions.TRANSACTION_STATUS_INTRANS,
+                extensions.TRANSACTION_STATUS_INERROR,
+            }
+            and conn.autocommit is False
+        )
+    except Exception:
+        return False
 
 
 def _is_broken(conn, exc: BaseException | None = None) -> bool:
@@ -57,7 +84,16 @@ def get_connection():
         try:
             yield conn
         except Exception as exc:
-            failure = _safe_rollback(conn) or exc
+            exc.__dict__.pop("_agent_smith_rollback", None)
+            active = _active_transaction(conn)
+            rollback_error = _safe_rollback(conn)
+            if (
+                active
+                and rollback_error is None
+                and _transaction_state(conn) == extensions.TRANSACTION_STATUS_IDLE
+            ):
+                exc.__dict__["_agent_smith_rollback"] = _ROLLBACK_PROOF
+            failure = rollback_error or exc
             raise
         else:
             commit_err = _safe_commit(conn)

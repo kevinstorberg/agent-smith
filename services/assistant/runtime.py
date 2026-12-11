@@ -10,6 +10,7 @@ from services.assistant.gateway import Gateway
 from services.assistant.graph import execute_action, run
 from services.assistant.oauth import ConnectionFlow
 from services.assistant.privacy import bounded_result
+from services.assistant.outcomes import UNCERTAIN
 
 
 class Runtime:
@@ -76,7 +77,8 @@ class Runtime:
             return receipt
 
         async def execute_pending():
-            status = "completed"
+            status, error_message = "completed", None
+            execution_started = False
             try:
                 key = receipt["tool_key"]
                 tool = gateway.tools.get(key)
@@ -85,9 +87,12 @@ class Runtime:
                         "MCP configuration changed; request a fresh preview."
                     )
                 self.catalog_at = 0
+                execution_started = True
                 result = await execute_action(
                     gateway, tool, receipt["arguments"], receipt
                 )
+                if result["status"] != "completed":
+                    status, error_message = "failed", result.get("message", UNCERTAIN)
                 await asyncio.to_thread(
                     store.append,
                     conversation_id,
@@ -107,11 +112,20 @@ class Runtime:
                 await asyncio.to_thread(
                     store.finish_action,
                     action_id,
-                    "uncertain" if status == "cancelled" else "failed",
+                    "uncertain"
+                    if execution_started or status == "cancelled"
+                    else "failed",
                     "Apply interrupted or configuration changed; inspect current state before retrying.",
                 )
+                error_message = (
+                    UNCERTAIN
+                    if execution_started
+                    else "Nothing executed; refresh tools and request a fresh preview."
+                )
             finally:
-                await asyncio.to_thread(store.finish, receipt["turn_id"], status)
+                await asyncio.to_thread(
+                    store.finish, receipt["turn_id"], status, error_message
+                )
 
         self.start(conversation_id, execute_pending())
         return receipt

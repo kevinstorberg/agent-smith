@@ -20,14 +20,36 @@ export function ActionReceiptCard({
   workingAction: string;
   onDecision: (action: AssistantAction, apply: boolean) => void;
 }) {
+  let message = '';
+  let notApplied = false;
+  if (action.result) {
+    try {
+      const result: unknown = JSON.parse(action.result);
+      if (typeof result === 'string') message = result;
+      else if (result && typeof result === 'object' && 'message' in result) {
+        if (typeof result.message === 'string') message = result.message;
+        notApplied = 'not_applied' in result && result.not_applied === true;
+      }
+    } catch {
+      message = action.result;
+    }
+  }
+  const labels: Record<string, string> = {
+    pending: 'Review this change before applying it.',
+    executing: 'Applying…',
+    completed: 'Completed',
+    failed: notApplied ? 'Not applied' : 'Failed',
+    uncertain: 'Outcome unconfirmed',
+    cancelled: 'Cancelled',
+    expired: 'Confirmation expired',
+  };
   return (
     <article className="assistant-action">
       <strong>{action.name}</strong>
-      <p>
-        {action.status === 'pending'
-          ? 'Review this change before applying it.'
-          : action.status}
-      </p>
+      <p>{labels[action.status] ?? 'Status unavailable'}</p>
+      {message && ['failed', 'uncertain'].includes(action.status) && (
+        <p className="assistant-action-message">{message.slice(0, 500)}</p>
+      )}
       <details open={action.status === 'pending'}>
         <summary>Details</summary>
         <pre>{JSON.stringify(action.arguments, null, 2)}</pre>
