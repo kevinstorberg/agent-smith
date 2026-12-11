@@ -9,7 +9,7 @@ from services.meetings import digestion_db, stage_db, work_requests
 from services.meetings.db import ClaimLostError
 from services.meetings.service import run_db
 from services.meetings.windows import WINDOW_CHARS, WINDOW_SEGMENTS
-from services.observability import trigger_context, work_decision
+from services.observability import current_trigger, trigger_context, work_decision
 
 JOB_TIMEOUT_SECONDS = 600
 GRAPH_WORK_SECONDS = 540
@@ -208,11 +208,40 @@ class ProcessingRun:
         budget: float = AGENT_SECONDS,
     ) -> None:
         with trigger_context(**stage_metadata(self.record, stage)):
+            trace = current_trigger()
+            report["trace"] = {
+                key: trace[key]
+                for key in (
+                    "job_id",
+                    "execution_id",
+                    "graph_run_id",
+                    "meeting_id",
+                    "source_revision",
+                    "source_hash",
+                    "attempt",
+                    "device",
+                )
+                if key in trace
+            }
+            report["started_at"] = datetime.now(timezone.utc).isoformat()
             work_decision(
                 "stage_started", stage_status=self.record.get(stage + "_status")
             )
-            await self._run_stage(stage, report, work, record_failure, budget=budget)
-            work_decision("stage_result", stage_status=report.get("outcome", "unknown"))
+            try:
+                await self._run_stage(
+                    stage, report, work, record_failure, budget=budget
+                )
+            except asyncio.CancelledError:
+                report["outcome"] = "cancelled"
+                raise
+            finally:
+                report["finished_at"] = datetime.now(timezone.utc).isoformat()
+                work_decision(
+                    "stage_result",
+                    stage_status=report.get("outcome", "unknown"),
+                    error_type=report.get("error_type"),
+                    outcome=report.get("outcome", "unknown"),
+                )
 
     async def _run_stage(
         self, stage: str, report: dict, work, record_failure, *, budget: float

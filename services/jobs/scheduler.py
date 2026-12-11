@@ -181,6 +181,7 @@ async def execute_job(
             origin=current_trigger().get("trigger", "unknown"),
             job_id=job_id,
             execution_id=exec_id,
+            device=device or DEVICE_NAME,
         ),
         action_operation("jobs", "run", owner="job") as operation,
     ):

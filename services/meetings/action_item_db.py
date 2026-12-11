@@ -7,6 +7,7 @@ from psycopg2.extras import Json
 from services.action_items import db as tasks
 from services.meetings import db, management_db, stage_db
 from services.meetings.action_item_state import can_resume, current_checkpoint
+from services.meetings.action_item_trace import append_event, preserve_diagnostics
 
 _ELIGIBLE = """m.available AND r.source_revision=m.revision AND r.source_hash=m.content_hash
     AND r.action_items_status='pending' AND r.action_items_next_attempt_at<=clock_timestamp()
@@ -29,7 +30,9 @@ def enroll(
     else:
         cur.execute(
             """UPDATE meeting_action_item_runs SET source_revision=%s,source_hash=%s,
-            action_items_status='pending',action_items_artifact='{}'::jsonb,action_items_attempts=0,
+            action_items_status='pending',action_items_artifact=jsonb_strip_nulls(jsonb_build_object(
+                'diagnostics',action_items_artifact->'diagnostics',
+                'context_recovery',action_items_artifact->'context_recovery')),action_items_attempts=0,
             action_items_error=NULL,action_items_next_attempt_at=clock_timestamp(),
             claim_owner=NULL,claim_until=NULL,updated_at=clock_timestamp()
             WHERE meeting_id=%s AND action_items_status='pending'
@@ -135,12 +138,39 @@ def save_progress(
 ) -> None:
     stage_db.validate_artifact(artifact)
     with db._cursor() as cur:
-        _owned(cur, meeting_id, owner)
+        row = _owned(cur, meeting_id, owner)
+        artifact = preserve_diagnostics(row["action_items_artifact"], artifact)
+        if complete:
+            artifact = append_event(
+                artifact,
+                "completed",
+                attempt=row["action_items_attempts"] + 1,
+                proposal_count=len(artifact.get("published_ids", [])),
+                skipped_count=artifact.get("skipped_count", 0),
+            )
+        stage_db.validate_artifact(artifact)
         cur.execute(
             """UPDATE meeting_action_item_runs SET action_items_artifact=%s,action_items_status=%s,
             action_items_error=NULL,updated_at=clock_timestamp() WHERE meeting_id=%s""",
             (Json(artifact), "done" if complete else "pending", meeting_id),
         )
+
+
+def record_diagnostic(meeting_id: str, owner: str, event: str, **metrics) -> dict:
+    with db._cursor() as cur:
+        row = _owned(cur, meeting_id, owner)
+        artifact = append_event(
+            row["action_items_artifact"],
+            event,
+            attempt=row["action_items_attempts"] + 1,
+            **metrics,
+        )
+        stage_db.validate_artifact(artifact)
+        cur.execute(
+            "UPDATE meeting_action_item_runs SET action_items_artifact=%s,updated_at=clock_timestamp() WHERE meeting_id=%s",
+            (Json(artifact), meeting_id),
+        )
+    return artifact["diagnostics"]
 
 
 def record_failure(meeting_id: str, owner: str, error_type: str) -> None:
@@ -154,15 +184,25 @@ def record_failure(meeting_id: str, owner: str, error_type: str) -> None:
     with db._cursor() as cur:
         row = _owned(cur, meeting_id, owner)
         attempts = row["action_items_attempts"] + 1
+        artifact = append_event(
+            row["action_items_artifact"],
+            "failed",
+            attempt=attempts,
+            error_type=error_type,
+            outcome="failed"
+            if attempts >= stage_db.MAX_STAGE_ATTEMPTS
+            else "retry_pending",
+        )
         cur.execute(
             """UPDATE meeting_action_item_runs SET action_items_status=%s,action_items_attempts=%s,
             action_items_error=%s,action_items_next_attempt_at=clock_timestamp()+%s*interval '1 second',
-            updated_at=clock_timestamp() WHERE meeting_id=%s""",
+            action_items_artifact=%s,updated_at=clock_timestamp() WHERE meeting_id=%s""",
             (
                 "failed" if attempts >= stage_db.MAX_STAGE_ATTEMPTS else "pending",
                 attempts,
                 error_type,
                 stage_db.retry_delay(attempts),
+                Json(artifact),
                 meeting_id,
             ),
         )
@@ -232,7 +272,16 @@ def request(meeting_id: str, expected_revision: int) -> dict:
             raise management_db.MeetingManagementConflict(
                 "Action Item proposals are already being generated"
             )
-        artifact = record["action_items_artifact"] if can_resume(record) else {}
+        artifact = (
+            record["action_items_artifact"]
+            if can_resume(record)
+            else preserve_diagnostics(record["action_items_artifact"], {})
+        )
+        if "context_recovery" in artifact:
+            artifact["context_recovery"] = {
+                **artifact["context_recovery"],
+                "require_full_context": False,
+            }
         cur.execute(
             """UPDATE meeting_action_item_runs SET source_revision=%s,source_hash=%s,
             action_items_status='pending',action_items_artifact=%s,action_items_attempts=0,
@@ -278,4 +327,5 @@ def status(meeting_id: str, *, worker_available: bool | None = None) -> dict:
         **progress,
         **({"phase": artifact["phase"]} if valid else {}),
         "next_attempt_at": (record or {}).get("action_items_next_attempt_at"),
+        "diagnostics": artifact.get("diagnostics", {"events": []}),
     }

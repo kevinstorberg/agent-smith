@@ -10,7 +10,8 @@ def get_processing(meeting_id: str) -> dict | None:
     key = str(UUID(meeting_id))
     with _cursor() as cur:
         cur.execute(
-            f"""SELECT d.transcript_status,d.error_type,d.captured_at,
+            f"""SELECT m.provider,m.source_name,m.first_seen_at,m.revision AS meeting_revision,
+            m.content_hash AS source_hash,d.transcript_status,d.error_type,d.captured_at,
             CASE WHEN d.transcript_status='ready' THEN jsonb_array_length(d.transcript->'segments') ELSE 0 END AS total,
             d.speaker_status,d.speaker_error,d.memory_status,d.memory_error,d.profile_status,d.profile_error,
             d.speaker_next_attempt_at,d.memory_next_attempt_at,d.profile_next_attempt_at,
@@ -30,6 +31,13 @@ def get_processing(meeting_id: str) -> dict | None:
 
     return _serialize(
         {
+            "ingestion": {
+                "provider": row["provider"],
+                "source": row["source_name"],
+                "imported_at": row["first_seen_at"],
+                "revision": row["meeting_revision"],
+                "source_hash": row["source_hash"],
+            },
             "transcript": stage_state.transcript(row),
             "speakers": stage_state.speakers(row),
             "memories": stage_state.generation(row, "memory"),

@@ -132,6 +132,7 @@ def test_compact_and_all_public_stage_readers_share_characterization_matrix(
     assert data["edit_lock_reason"] == people["edit_lock_reason"]
     assert "PRIVATE" not in compact.text
     assert set(data) == {
+        "ingestion",
         "transcript",
         "speakers",
         "memories",

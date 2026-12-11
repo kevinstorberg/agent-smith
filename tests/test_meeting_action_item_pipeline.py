@@ -215,7 +215,9 @@ async def test_explicit_request_regenerates_finished_or_changed_sources(
         )
     assert not action_item_db.status(meeting["id"], worker_available=True)["can_resume"]
     action_item_db.request(meeting["id"], meeting["revision"])
-    assert action_item_db.get_record(meeting["id"])["action_items_artifact"] == {}
+    reset_artifact = action_item_db.get_record(meeting["id"])["action_items_artifact"]
+    assert set(reset_artifact) == {"diagnostics"}
+    assert reset_artifact["diagnostics"]["events"][-1]["event"] == "completed"
     assert (await generate(source))["outcome"] == "done"
     assert (
         len(generated) == 2

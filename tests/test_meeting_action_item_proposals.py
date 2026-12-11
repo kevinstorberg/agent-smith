@@ -520,7 +520,10 @@ async def test_source_change_during_model_await_cannot_publish_stale_proposals(
         await generate(source)
     record = runs.get_record(meeting["id"])
     assert record["source_revision"] == 2 and record["action_items_status"] == "pending"
-    assert record["action_items_artifact"] == {} and record["claim_owner"] is None
+    assert set(record["action_items_artifact"]) == {"diagnostics"}
+    assert (
+        "items" not in record["action_items_artifact"] and record["claim_owner"] is None
+    )
     assert proposal_rows(source) == []
     calls = install_analysis(monkeypatch)
     assert (await generate(source))["outcome"] == "done"
@@ -815,6 +818,10 @@ async def test_invalid_checkpoint_fails_before_publication_and_manual_generation
     assert current["action_items_attempts"] == 1 and current["claim_owner"] is None
     runs.request(meeting["id"], meeting["revision"])
     reset = runs.get_record(meeting["id"])
-    assert reset["action_items_artifact"] == {} and reset["action_items_attempts"] == 0
+    assert set(reset["action_items_artifact"]) == {"diagnostics"}
+    assert (
+        reset["action_items_artifact"]["diagnostics"]["events"][-1]["event"] == "failed"
+    )
+    assert reset["action_items_attempts"] == 0
     assert (await generate(source))["outcome"] == "done"
     assert len(calls) == 2 and len(proposal_rows(source)) == 1

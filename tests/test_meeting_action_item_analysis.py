@@ -62,6 +62,45 @@ async def test_real_tool_loop_proposes_only_and_keeps_review_context(model):
 
 
 @pytest.mark.asyncio
+async def test_growing_inventory_omits_bookkeeping_without_losing_completed_tasks(
+    model,
+):
+    from services.action_items.proposal_contracts import TASK_FIELDS
+
+    inventory = [
+        {
+            **TASK,
+            "id": index + 1,
+            "title": f"Historical task {index + 1}",
+            "description": "Preserve manual details. " * 25,
+            "status": "completed" if index < 101 else "open",
+            "created_at": "2026-10-01T09:00:00.000000+00:00",
+            "updated_at": "2026-12-01T09:00:00.000000+00:00",
+            "completed_at": "2026-12-01T09:00:00.000000+00:00",
+            "priority": index,
+            "is_priority": False,
+        }
+        for index in range(149)
+    ]
+    supported = TASK_FIELDS | {"id", "revision"}
+    projected = [
+        {key: value for key, value in task.items() if key in supported}
+        for task in inventory
+    ]
+    assert len(json.dumps(inventory)) > 120_000
+    assert len(json.dumps(projected)) < 120_000
+    instance = model(call("stage_action_items", items=[], reason="No new commitments"))
+    result = await analyze_action_items(SNAPSHOT, inventory, [], ["Work"])
+    data = json.loads(instance.seen[0][1].content.split("\n", 1)[1])
+    assert data["saved_action_items"] == projected
+    assert (
+        sum(item["status"] == "completed" for item in data["saved_action_items"]) == 101
+    )
+    assert data["inventory_complete"] is True
+    assert result["items"] == []
+
+
+@pytest.mark.asyncio
 async def test_action_item_model_receives_granola_me_identity_and_personal_ownership_policy(
     model,
 ):
@@ -172,7 +211,7 @@ async def test_context_overflow_fails_before_model_creation(monkeypatch):
         "build_chat_model",
         lambda *args, **kwargs: pytest.fail("Must fail before model use"),
     )
-    with pytest.raises(ActionItemContextTooLarge):
+    with pytest.raises(ValueError, match="unique IDs"):
         await analyze_action_items(
             SNAPSHOT, [{**TASK, "description": "x" * 1000}] * 201, [], []
         )

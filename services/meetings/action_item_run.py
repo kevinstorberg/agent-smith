@@ -53,6 +53,7 @@ class ActionItemRun(processing.ProcessingRun):
                 action_item_db.get_record, self.record["meeting_id"]
             )
             artifact = self.record["action_items_artifact"]
+            self.report["diagnostics"] = artifact.get("diagnostics", {"events": []})
             if artifact.get("version") == 2:
                 self.report.update(
                     phase=artifact["phase"], generated=len(artifact["items"])
@@ -71,6 +72,15 @@ class ActionItemRun(processing.ProcessingRun):
                 self.report,
                 self._filter_and_publish,
                 action_item_db.record_failure,
+            )
+            self.record = await run_db(
+                action_item_db.get_record, self.record["meeting_id"]
+            )
+            self.report["diagnostics"] = self.record["action_items_artifact"].get(
+                "diagnostics", {"events": []}
+            )
+            self.report["phase"] = self.record["action_items_artifact"].get(
+                "phase", "generation"
             )
 
     async def generate_proposals(self) -> None:
@@ -103,8 +113,25 @@ class ActionItemRun(processing.ProcessingRun):
         async def validate_source() -> None:
             await run_db(action_item_db.assert_current, key, self.owner)
 
+        async def record_context(diagnostics: dict) -> None:
+            self.report["context"] = diagnostics
+            self.report["diagnostics"] = await run_db(
+                action_item_db.record_diagnostic,
+                key,
+                self.owner,
+                "context_ready",
+                **diagnostics,
+            )
+
         inventory, projects = await run_db(action_item_db.inventory)
         snapshot = deepcopy(record["snapshot"])
+        self.report["diagnostics"] = await run_db(
+            action_item_db.record_diagnostic,
+            key,
+            self.owner,
+            "started",
+            inventory_count=len(inventory),
+        )
         result = await action_item_analysis.analyze_action_items(
             snapshot,
             inventory,
@@ -112,6 +139,12 @@ class ActionItemRun(processing.ProcessingRun):
             projects,
             deadline=deadline,
             validate_context=validate_source,
+            on_context=record_context,
+            require_full_context=bool(
+                artifact.get("context_recovery", {}).get("require_full_context")
+            )
+            and artifact.get("context_recovery", {}).get("source_hash")
+            == record["source_hash"],
         )
         artifact = {
             "version": 2,
@@ -127,6 +160,13 @@ class ActionItemRun(processing.ProcessingRun):
             "skipped_count": 0,
         }
         await run_db(action_item_db.save_progress, key, self.owner, artifact)
+        self.report["diagnostics"] = await run_db(
+            action_item_db.record_diagnostic,
+            key,
+            self.owner,
+            "generated",
+            candidate_count=len(result["items"]),
+        )
 
     async def _filter_and_publish(self, record: dict, *, deadline: float) -> None:
         key = record["meeting_id"]
