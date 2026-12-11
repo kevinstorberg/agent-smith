@@ -686,6 +686,11 @@ Existing deployment configs remain visible in job details. Use **Run Now** for a
 import and **Executions** to inspect execution status. The dashboard must stay running
 for periodic imports. Startup does not create meeting jobs or upgrade production schemas.
 Source progress is also available through `meeting_sync_status` on `/mcp/meetings/`.
+For one meeting, `meeting_processing_status(summary_id)` reports import provenance,
+stage status, attempts and recent Action Item diagnostics without transcript text or prompts.
+The diagnostics link job/execution IDs, device, source revision/hash, context size,
+candidate count and publication outcome. **Jobs → Executions** retains each attempt's
+receipt; structured `work_decision` events also appear in the normal INFO logs.
 
 Open **Meetings** in the sidebar (`/meetings`) to browse and search saved summaries from all
 connections. Select a meeting to read its summary, transcript, connection/provider details,
@@ -754,7 +759,16 @@ memory generation. Only meetings first imported after the migration qualify auto
 historical meetings require **Propose action items** on their Overview tab. A running Meetings
 graph job must cover that connection. Each newly imported meeting is enrolled once; missing
 historical runs are never recovered automatically. Summary changes refresh only an unfinished
-pending run, and completed or failed runs require an explicit request before running again.
+pending run, and completed runs require an explicit request before running again.
+Recent capacity failures have one guarded recovery cycle: the next scheduled run requeues
+an unchanged, unclaimed `ActionItemContextTooLarge` failure only when its complete supported-field
+context now fits. Recovery uses the existing `MEETING_AUTH_RECOVERY_HOURS` window (48 hours
+by default, zero disables recovery), measured from the meeting date or first import when
+the provider supplies no date. It scans at most 20 eligible failures per run, grants at most
+three new failed attempts once per recovery policy, and preserves earlier failure metadata.
+It never reopens completed analyses, replays saved candidates, or changes approved tasks.
+Other failures require an explicit retry. Recent exhausted failures appear in execution
+results and mark the job failed even when source import succeeds.
 Unchanged imports do not repeat model calls, and `digest=false` skips proposal analysis.
 
 The duplicate filter compares every saved Action Item, including completed work, and requires
@@ -771,9 +785,14 @@ with a reason, and unclear deadline wording is retained without inventing a time
 Each stage attempt has a 150-second budget and at most three failed attempts, with delays starting
 at 60 seconds and increasing fivefold with 20% jitter; terminal failures can be retried from the
 meeting. Saved candidates and publication checkpoints survive continuation or process restart.
-Matching requires the complete inventory: more than 200 tasks, 200 prior proposals, 60,000 summary
-characters, or 120,000 total context characters produces a visible capacity error instead of
-silently searching partial data. `MEETING_ACTION_ITEMS_MODEL_*` settings select the model using
+Generation supplies supported task fields rather than database bookkeeping, retaining completed
+tasks and full descriptions whenever the complete input fits its 120,000-character budget.
+Larger inventories use a bounded catalog with read-only search and full-detail lookups; updates
+require reading their complete target first. Lookup responses share a cumulative budget, and
+the existing three-model/four-tool-call limits remain. The separate duplicate filter still
+compares the full task and proposal corpus in bounded windows. Summaries over 60,000 characters
+or individually oversized tasks fail visibly rather than silently truncating evidence.
+`MEETING_ACTION_ITEMS_MODEL_*` settings select the model using
 the existing graph model configuration; its default preset is Kimi K3.
 
 Meetings have their own purpose and subject labels, such as `product`, `security`, `paralign`,

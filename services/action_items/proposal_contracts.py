@@ -9,7 +9,6 @@ from services.action_items.queue_contracts import EpicReference
 from services.meetings.outputs import Evidence
 
 TASK_FIELDS = frozenset({"title", "description", "project", "tags", "status", "due_at"})
-MAX_CONTEXT_ITEMS = 200
 
 
 class ActionItemContextTooLarge(ValueError):

@@ -1,6 +1,6 @@
 import { ProposalReviewProviders } from '../../test-utils/ProposalReviewProviders';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, screen, fireEvent, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '../../test-utils';
 import { POLL_INTERVAL_MS } from '../../constants';
 import { ProposalsIndexPage } from '../ProposalsIndexPage';
@@ -224,21 +224,23 @@ describe('ProposalsIndexPage', () => {
     );
   });
 
-  it('polls proposals and counts every 60 seconds', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    renderWithProviders(<ProposalsIndexPage />, {
+  it('polls proposals and counts at the configured interval', async () => {
+    vi.useFakeTimers();
+    const { unmount } = renderWithProviders(<ProposalsIndexPage />, {
       wrapper: ProposalReviewProviders,
       initialEntries: ['/proposals'],
     });
-    await waitFor(() => expect(mockCounts).toHaveBeenCalledTimes(1));
-
-    mockCounts.mockClear();
-    vi.advanceTimersByTime(POLL_INTERVAL_MS);
-
-    await waitFor(() =>
-      expect(mockRefresh).toHaveBeenCalledWith({ showLoading: false }),
-    );
-    expect(mockCounts).toHaveBeenCalledTimes(1);
-    vi.useRealTimers();
+    try {
+      await act(async () => {});
+      expect(screen.getByText(/pending \(2\)/)).toBeInTheDocument();
+      expect(mockCounts).toHaveBeenCalledTimes(1);
+      mockCounts.mockClear();
+      await act(() => vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS));
+      expect(mockRefresh).toHaveBeenCalledWith({ showLoading: false });
+      expect(mockCounts).toHaveBeenCalledTimes(1);
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
   });
 });

@@ -97,6 +97,7 @@ class MeetingGraph:
 
     async def ainvoke(self, inputs: dict):
         from services.meetings.auth_recovery import recover_recent
+        from services.meetings.context_recovery import recover_recent as recover_context
         from services.meetings.service import MeetingSyncError, run_db
 
         validate_input_values(inputs)
@@ -113,6 +114,14 @@ class MeetingGraph:
                             await run_db(recover_recent, inputs.get("source"))
                             if inputs.get("digest", True)
                             else {"outcome": "disabled"}
+                        )
+                        context_recovery = (
+                            await run_db(recover_context, inputs.get("source"))
+                            if inputs.get("digest", True)
+                            else {
+                                "outcome": "disabled",
+                                "backlog": {"count": 0, "items": [], "has_more": False},
+                            }
                         )
                         state = await self.graph.ainvoke(
                             {
@@ -135,6 +144,16 @@ class MeetingGraph:
             ],
         )
         result["credential_recovery"] = recovery
+        result["context_recovery"] = {
+            key: value for key, value in context_recovery.items() if key != "backlog"
+        }
+        # Import polling must not hide recent exhausted analyses behind an idle stage.
+        result["action_items"] = {
+            **result.get("action_items", {}),
+            "backlog": context_recovery["backlog"],
+        }
+        if context_recovery["backlog"]["count"]:
+            result["outcome"] = "failed"
         state["result"] = result
         if result.get("outcome") == "failed":
             raise MeetingSyncError(json.dumps(result, sort_keys=True)) from None

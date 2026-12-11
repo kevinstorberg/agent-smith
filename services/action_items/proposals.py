@@ -659,6 +659,7 @@ def publish_filtered_batch(
 ) -> dict:
     from services.action_items import proposal_corpus
     from services.meetings import action_item_db, stage_db
+    from services.meetings.action_item_trace import append_event, preserve_diagnostics
 
     if not isinstance(lease_owner, str) or not lease_owner.startswith("v2:"):
         raise ValueError(
@@ -687,7 +688,7 @@ def publish_filtered_batch(
                 (tuple(source_ids),),
             )
             _assert_source(cursor, source)
-            action_item_db._owned(cursor, source["id"], lease_owner)
+            run_record = action_item_db._owned(cursor, source["id"], lease_owner)
             current = proposal_corpus.read(cursor)
             if current["digest"] != expected_digest:
                 return {"stale": True, "corpus": current}
@@ -747,6 +748,13 @@ def publish_filtered_batch(
                 "skipped_count": len(candidates) - len(published),
                 "superseded_count": len(losers),
             }
+            final = append_event(
+                preserve_diagnostics(run_record["action_items_artifact"], final),
+                "completed",
+                attempt=run_record["action_items_attempts"] + 1,
+                proposal_count=len(final["published_ids"]),
+                skipped_count=final["skipped_count"],
+            )
             stage_db.validate_artifact(final)
             cursor.execute(
                 "UPDATE meeting_action_item_runs SET action_items_artifact=%s,action_items_status='done',action_items_error=NULL,updated_at=clock_timestamp() WHERE meeting_id=%s AND claim_owner=%s",

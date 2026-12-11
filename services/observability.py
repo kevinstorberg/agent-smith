@@ -52,6 +52,7 @@ _CONTEXT_FIELDS = frozenset(
         "graph_run_id",
         "job_id",
         "execution_id",
+        "device",
         "meeting_id",
         "profile_id",
         "source",
@@ -184,13 +185,6 @@ def work_decision(decision: str, **fields: Any) -> None:
     metadata = _safe_fields(
         fields, _CONTEXT_FIELDS | {"outcome", "error_type", "duration_ms"}
     )
-    terminal = decision in {
-        "job_started",
-        "job_finished",
-        "stage_result",
-        "summary_saved",
-        "summary_references_processed",
-    }
     label = action_label("work", decision)
     _write_log(
         {
@@ -203,7 +197,9 @@ def work_decision(decision: str, **fields: Any) -> None:
         label.prefix,
         _work_logger,
         "work_decision",
-        level=logging.DEBUG if terminal else logging.INFO,
+        level=logging.DEBUG
+        if decision in {"job_started", "job_finished"}
+        else logging.INFO,
     )
 
 
