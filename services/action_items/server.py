@@ -23,6 +23,7 @@ from services.action_items.contracts import (
     Contract,
     Create,
     Delete,
+    Editable,
     Move,
     Patch,
     PositiveInt,
@@ -186,7 +187,9 @@ def action_item_create(
 
 
 def action_item_update(item_id: PositiveInt, changes: Patch) -> dict[str, Any]:
-    """Edit or complete/reopen a task through changes.status (open/completed), never a toggle.
+    """Edit a saved task; changes.is_priority marks or clears Priority, changes.status completes/reopens.
+
+    For proposed items use action_item_proposal_approve with changes instead of treating proposal IDs as task IDs.
 
     changes.expected_revision is required from a recent get/list. Omitted fields stay unchanged;
     project:null, due_at:null, description:null/empty, and tags:[] clear fields. Due dates require an explicit timezone.
@@ -369,15 +372,22 @@ def action_item_proposal_approve(
     proposal_id: PositiveInt,
     placement: ProposalPlacement | None = None,
     complete: bool = False,
+    changes: Editable | None = None,
 ) -> dict:
-    """Convert a proposal into an actual Action Item, or apply its proposed update atomically.
+    """Accept a proposed Action Item with optional reviewed edits and Priority, atomically.
+
+    Use changes.title/description to edit wording and changes.is_priority=true to mark Priority during acceptance.
+    Omitted fields retain the proposed change or saved task value; explicit null clears optional fields.
+    The original proposal/evidence remain unchanged; approval records your edits separately.
 
     Optional placement chooses an Epic using fresh expected_parent/destination revision/cohort snapshots.
     Omit placement to keep the current Epic. complete=true applies the proposal and completes the task.
+    Do not combine complete=true with changes.status=open.
     Stale source, target or Epic state conflicts; reread before retrying. Replay the exact original decision.
     """
     return proposals.promote_proposal(
-        proposal_id, ProposalApprove(placement=placement, complete=complete)
+        proposal_id,
+        ProposalApprove(placement=placement, complete=complete, changes=changes),
     )
 
 

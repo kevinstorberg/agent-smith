@@ -345,6 +345,7 @@ def promote(
     placement: ProposalPlacement | None = None,
     *,
     complete: bool = False,
+    overrides: dict | None = None,
 ) -> dict:
     payload = _payload(cursor, proposal["id"])
     if _was_dismissed(cursor, payload["decision_key"]):
@@ -352,7 +353,7 @@ def promote(
             "An equivalent Action Item change was dismissed. Refresh before deciding again."
         )
     _assert_source(cursor, payload["source_snapshot"])
-    changes = dict(payload["changes"])
+    changes = {**payload["changes"], **(overrides or {})}
     if complete:
         changes["status"] = "completed"
     if "project" in changes:
@@ -564,8 +565,17 @@ def promote_proposal(
 ) -> dict:
     request = ProposalApprove.model_validate({} if payload is None else payload)
     placement = request.placement.model_dump(mode="json") if request.placement else None
+    overrides = (
+        request.changes.model_dump(mode="json", exclude_unset=True)
+        if request.changes
+        else {}
+    )
     with _decision(proposal_id, replay_status="approved") as (cursor, proposal):
         if proposal["status"] == "approved":
+            if (proposal["applied_ref"] or {}).get("approval_changes", {}) != overrides:
+                raise ProposalConflictError(
+                    "This proposal was approved with different edits. Replay the original approval request."
+                )
             if (proposal["applied_ref"] or {}).get("placement") != placement:
                 raise ProposalConflictError(
                     "This proposal was approved with a different Epic placement. Replay the original approval request."
@@ -576,8 +586,14 @@ def promote_proposal(
                 )
             return _review_result(proposal)
         applied = promote(
-            cursor, proposal, request.placement, complete=request.complete
+            cursor,
+            proposal,
+            request.placement,
+            complete=request.complete,
+            overrides=overrides,
         )
+        if overrides:
+            applied["approval_changes"] = overrides
         return _record_decision(cursor, proposal_id, "approved", applied)
 
 

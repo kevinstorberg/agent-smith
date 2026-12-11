@@ -28,6 +28,7 @@ from services.assistant.outcomes import NotAppliedError, native_failure
 from services.config import DASHBOARD_PORT, DEVICE_NAME
 from services.api.models.shared.sync import resolve_sync_targets
 from services.mcp_registry import native_servers
+from services.mcp_contracts import ContractMCP
 
 
 def fingerprint(value):
@@ -388,6 +389,13 @@ class Gateway:
             raise ValueError(
                 f"Invalid arguments for {tool.name}: {field} violates {error.validator}. Fetch the schema and correct the arguments."
             ) from None
+        if isinstance(tool.source.native, ContractMCP):
+            try:
+                tool.source.native.validate_arguments(tool.name, args)
+            except ValueError as error:
+                raise ValueError(
+                    f"Invalid arguments for {tool.name}; nothing was executed. {sanitize(str(error))}"
+                ) from None
         return tool, args
 
     def needs_confirmation(self, tool, confirm_all=False):
