@@ -205,6 +205,57 @@ async def test_multiple_grounded_updates_fit_existing_turn_budget(action_items_e
 
 
 @pytest.mark.asyncio
+async def test_twelve_independently_read_targets_can_be_updated_in_two_batches(
+    action_items_empty,
+):
+    tasks = [db.create({"title": f"Requested batch task {i}"}) for i in range(12)]
+    gateway = await NativeGateway().discover()
+    get, update = (
+        named(gateway, "action_item_get"),
+        named(gateway, "action_item_update"),
+    )
+    key, turn = conversation("Mark all twelve requested tasks Priority")
+    reads, writes = [], []
+    for task in tasks:
+        reads.extend(
+            call(
+                "call_mcp_tool",
+                f"read-{task['id']}",
+                key=get.key,
+                arguments={"item_id": task["id"]},
+            ).tool_calls
+        )
+        writes.extend(
+            call(
+                "call_mcp_tool",
+                f"write-{task['id']}",
+                key=update.key,
+                arguments={
+                    "item_id": task["id"],
+                    "changes": {
+                        "expected_revision": task["revision"],
+                        "is_priority": True,
+                    },
+                },
+            ).tool_calls
+        )
+    await run(
+        gateway,
+        key,
+        turn,
+        model=ScriptedModel(
+            [
+                AIMessage(content="", tool_calls=reads),
+                AIMessage(content="", tool_calls=writes),
+                AIMessage(content="All twelve marked Priority."),
+            ]
+        ),
+    )
+    assert all(db.get(task["id"])["is_priority"] for task in tasks)
+    assert len(store.snapshot(key)["actions"]) == 24
+
+
+@pytest.mark.asyncio
 async def test_failed_native_read_does_not_grant_target_authority(action_items_empty):
     gateway = await NativeGateway().discover()
     get, update = (

@@ -33,8 +33,14 @@ def record_read(tool, args: dict, result: dict, reads: dict) -> None:
         "action_item_proposal_get": ("proposal", "proposal_id"),
     }.get(tool.name)
     if read is None:
-        if tool.name in {"action_item_update", "action_item_proposal_approve"}:
-            reads.clear()
+        if tool.name == "action_item_update":
+            reads.pop(f"task:{args['item_id']}", None)
+        elif tool.name == "action_item_proposal_approve":
+            reads.pop(f"proposal:{args['proposal_id']}", None)
+            value = result.get("result")
+            if isinstance(value, dict):
+                applied = value.get("applied_ref") or {}
+                reads.pop(f"task:{applied.get('action_item_id')}", None)
         return
     kind, argument = read
     key = f"{kind}:{args[argument]}"
