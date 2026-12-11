@@ -52,6 +52,56 @@ const completedAction = () => ({
   expires_at: '2099-01-01T00:00:00Z',
 });
 
+test('Failed assistant changes explain their outcome and a new request can continue safely', async ({
+  page,
+  fixtureAPI,
+}) => {
+  let rows = [actionItem(1)];
+  let state = initial();
+  let sends = 0;
+  flatQueueFixture(fixtureAPI, () => ({ items: rows, total: rows.length }));
+  fixtureAPI.get('/api/action-items/projects', { items: [], total: 0 });
+  registerAssistant(fixtureAPI, () => state);
+  const message =
+    'No change was applied. Read the current item before correcting the request.';
+  fixtureAPI.mock('POST', conversation + '/send', () => {
+    sends++;
+    state = {
+      ...state,
+      actions: [
+        {
+          ...completedAction(),
+          status: sends === 1 ? 'failed' : 'completed',
+          result:
+            sends === 1
+              ? JSON.stringify({ not_applied: true, message })
+              : 'Updated',
+        },
+      ],
+    };
+    if (sends === 2)
+      rows = [actionItem(1, { title: 'Correct target updated', revision: 2 })];
+    return state;
+  });
+  await page.goto('/action-items');
+  await page.getByRole('button', { name: 'Agent Smith', exact: true }).click();
+  const input = page.getByRole('textbox', { name: 'Message Agent Smith' });
+  await input.fill('Update the requested task');
+  await input.press('Enter');
+  await expect(page.getByText('Not applied', { exact: true })).toBeVisible();
+  await expect(page.getByText(message, { exact: true })).toBeVisible();
+  expect(sends).toBe(1);
+  await expect(
+    page.getByRole('button', { name: 'Task 1', exact: true }),
+  ).toBeVisible();
+  await input.fill('Read the current target and correct the request');
+  await input.press('Enter');
+  await expect(
+    page.getByRole('button', { name: 'Correct target updated', exact: true }),
+  ).toBeVisible();
+  expect(sends).toBe(2);
+});
+
 test('A completed assistant action refreshes current Action Items without losing filters or the next draft', async ({
   page,
   fixtureAPI,

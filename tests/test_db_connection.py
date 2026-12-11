@@ -29,6 +29,55 @@ def _live_conn() -> MagicMock:
     return conn
 
 
+@pytest.mark.parametrize(
+    "state,autocommit,rollback_fails,confirmed",
+    [
+        (extensions.TRANSACTION_STATUS_INTRANS, False, False, True),
+        (extensions.TRANSACTION_STATUS_INERROR, False, False, True),
+        (extensions.TRANSACTION_STATUS_IDLE, False, False, False),
+        (extensions.TRANSACTION_STATUS_INTRANS, True, False, False),
+        (extensions.TRANSACTION_STATUS_INTRANS, False, True, False),
+    ],
+)
+def test_rollback_evidence_requires_active_transaction_and_successful_rollback(
+    monkeypatch, state, autocommit, rollback_fails, confirmed
+):
+    conn = _live_conn()
+    conn.autocommit = autocommit
+    conn.info.transaction_status = state
+
+    def rollback():
+        if rollback_fails:
+            raise psycopg2.InterfaceError("Disconnected")
+        conn.info.transaction_status = extensions.TRANSACTION_STATUS_IDLE
+
+    conn.rollback.side_effect = rollback
+    monkeypatch.setattr(pool_mod, "acquire", lambda: conn)
+    monkeypatch.setattr(pool_mod, "release", MagicMock())
+    monkeypatch.setattr(pool_mod, "drain_idle", MagicMock())
+    failure = RuntimeError("Body failure")
+    with pytest.raises(RuntimeError, match="Body failure"):
+        with get_connection():
+            raise failure
+    assert conn_mod.rollback_confirmed(failure) is confirmed
+    conn.rollback.assert_called_once()
+    conn.commit.assert_not_called()
+
+
+def test_commit_error_never_proves_rollback(monkeypatch):
+    conn = _live_conn()
+    failure = psycopg2.OperationalError("Commit acknowledgment unknown")
+    conn.commit.side_effect = failure
+    monkeypatch.setattr(pool_mod, "acquire", lambda: conn)
+    monkeypatch.setattr(pool_mod, "release", MagicMock())
+    monkeypatch.setattr(pool_mod, "drain_idle", MagicMock())
+    with pytest.raises(psycopg2.OperationalError):
+        with get_connection():
+            pass
+    assert not conn_mod.rollback_confirmed(failure)
+    conn.rollback.assert_not_called()
+
+
 # --- URL validation (now enforced at pool build, still reachable from get_connection) ---
 
 

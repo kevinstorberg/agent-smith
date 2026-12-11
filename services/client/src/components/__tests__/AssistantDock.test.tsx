@@ -670,6 +670,6 @@ it('refreshes new completed receipts once across POST and polling, ignoring rest
   expect(refresh).toHaveBeenCalledOnce();
   fireEvent.change(input, { target: { value: 'Uncertain request' } });
   fireEvent.keyDown(input, { key: 'Enter' });
-  await screen.findByText('uncertain');
+  await screen.findByText('Outcome unconfirmed');
   expect(refresh).toHaveBeenCalledOnce();
 });

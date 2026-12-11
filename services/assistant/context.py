@@ -76,6 +76,29 @@ def normalized_answer(message: AIMessage) -> AIMessage:
     )
 
 
+def normalized_tool_calls(message: AIMessage, names: set[str]) -> AIMessage:
+    calls, raw_names = [], {}
+    for original in message.tool_calls:
+        call = dict(original)
+        raw = call["name"]
+        canonical = raw.removesuffix("<|channel|>commentary")
+        if canonical in names and canonical != raw:
+            call["name"] = canonical
+            raw_names[call["id"]] = raw
+        calls.append(call)
+    if not raw_names:
+        return message
+    return message.model_copy(
+        update={
+            "tool_calls": calls,
+            "additional_kwargs": {
+                **message.additional_kwargs,
+                "raw_tool_names": raw_names,
+            },
+        }
+    )
+
+
 def _protocol_groups(messages):
     groups = []
     index = 0

@@ -24,6 +24,7 @@ from scripts.shared.paths import REPO_ROOT
 from scripts.shared.mcp_utils import _local_tool_environment, unusable_env_references
 from services.assistant.oauth import auth_provider
 from services.assistant.privacy import sanitize, require_private_input
+from services.assistant.outcomes import NotAppliedError, native_failure
 from services.config import DASHBOARD_PORT, DEVICE_NAME
 from services.api.models.shared.sync import resolve_sync_targets
 from services.mcp_registry import native_servers
@@ -445,14 +446,27 @@ class Gateway:
 
     async def invoke(self, tool, args):
         async with asyncio.timeout(45):
-            fresh = (await self.read_sources()).get(tool.source.key)
+            try:
+                fresh = (await self.read_sources()).get(tool.source.key)
+            except Exception:
+                raise NotAppliedError(
+                    "configuration_unavailable",
+                    "MCP configuration could not be verified; nothing was executed. Refresh tools before trying again.",
+                ) from None
             if fresh is None or fresh.fingerprint != tool.source.fingerprint:
-                raise ValueError(
-                    "MCP configuration changed; start a new request and review it again."
+                raise NotAppliedError(
+                    "configuration_changed",
+                    "MCP configuration changed; nothing was executed. Refresh tools and start a new request.",
                 )
             if tool.source.native:
-                return sanitize(
-                    unpack(await tool.source.native.call_tool(tool.name, args))
-                )
+                try:
+                    return sanitize(
+                        unpack(await tool.source.native.call_tool(tool.name, args))
+                    )
+                except Exception as error:
+                    failure = native_failure(tool, error)
+                    if failure:
+                        raise failure from None
+                    raise
             async with self.session(tool.source) as client:
                 return sanitize(unpack(await client.call_tool(tool.name, args)))

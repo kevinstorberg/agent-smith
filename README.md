@@ -1126,6 +1126,10 @@ saved history without shifting an older page when a new reply arrives. Model con
 automatically keeps recent exchanges within a bounded input budget; older messages
 remain saved and accessible. Long conversations no longer require starting a new chat.
 Action receipts and pending confirmations remain available when older context is omitted.
+Before changing a saved task or accepting a proposal, Smith must read that exact item
+in the current request; historical IDs and revisions do not authorize another change.
+Recognized commentary artifacts in wrapper names are normalized narrowly, with both
+the original and executable names retained in the saved tool exchange.
 
 Smith can organize Action Items and Epics, review proposed Action Items, create or
 close Chat Rooms, and update your harness through MCP tools. For example:
@@ -1141,6 +1145,12 @@ harness and external operations show their exact arguments for **Apply** or
 expires after ten minutes and never starts another model reply automatically.
 **Stop** cancels future work; completed changes remain, and uncertain outcomes
 must be checked before retrying. Requests have bounded time and tool-call limits.
+Failed changes show **Not applied** only when execution was prevented or the native
+transaction confirms rollback. Their explanation appears above **Details** so Smith
+can reread current state and correct a stale request. Transport errors, failed commits
+and other unproven write outcomes remain **Outcome unconfirmed**, stop further tool
+execution and never trigger a blind mutation retry. Applying a preview preserves
+the actual receipt outcome rather than treating an uncertain operation as successful.
 Successful tool actions refresh the current page automatically, preserving its
 filters and drafts. Refresh waits until any page edit or pending write finishes.
 
