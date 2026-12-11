@@ -4,7 +4,13 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from services.action_items.contracts import Contract, Create, Patch, PositiveInt
+from services.action_items.contracts import (
+    Contract,
+    Create,
+    Editable,
+    Patch,
+    PositiveInt,
+)
 from services.action_items.queue_contracts import EpicReference
 from services.meetings.outputs import Evidence
 
@@ -23,6 +29,20 @@ class ProposalPlacement(Contract):
 class ProposalApprove(Contract):
     placement: ProposalPlacement | None = None
     complete: bool = False
+    changes: Editable | None = None
+
+    @model_validator(mode="after")
+    def consistent_completion(self):
+        if (
+            self.complete
+            and self.changes
+            and "status" in self.changes.model_fields_set
+            and self.changes.status != "completed"
+        ):
+            raise ValueError(
+                "complete=true cannot be combined with changes.status=open"
+            )
+        return self
 
 
 class ActionItemCandidate(BaseModel):

@@ -35,13 +35,16 @@ class ContractMCP(ObservedMCP):
             **{key: getattr(metadata, key) for key in type(metadata).model_fields}
         )
 
-    async def _invoke_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+    def validate_arguments(self, name: str, arguments: dict[str, Any]) -> None:
         contract = self._input_contracts.get(name)
         if contract is None:
             raise ToolError(f"No input contract is registered for {name}")
+        contract.model_validate(arguments)
+
+    async def _invoke_tool(self, name: str, arguments: dict[str, Any]) -> Any:
         # Validate before the SDK can coerce values or discard unknown fields.
         try:
-            contract.model_validate(arguments)
+            self.validate_arguments(name, arguments)
         except ValueError as error:
             raise ToolError(str(error)) from None
         return await super()._invoke_tool(name, arguments)

@@ -1136,7 +1136,13 @@ close Chat Rooms, and update your harness through MCP tools. For example:
 “Review my pending proposals and convert the approved ones into the Release Epic.”
 The Action Items MCP now also exposes `action_item_proposal_list`,
 `action_item_proposal_get`, `action_item_proposal_approve` and
-`action_item_proposal_reject`; approval supports Epic placement and completion.
+`action_item_proposal_reject`; approval supports Epic placement, completion and
+reviewed task edits. For example, `changes={"title":"Whiteboard the design with Riley",
+"description":"Discuss the design together.","is_priority":true}` accepts the proposal
+and applies those choices in one transaction. Omitted fields are preserved; explicit
+null clears optional fields. The original proposal and evidence stay unchanged, and
+the approval receipt records the owner's edits. Replaying the same approval returns
+its original result; changing the edits, completion choice or Epic conflicts.
 Chat MCP adds `chat_list`, `chat_create` and `chat_close` while retaining room history.
 
 Ordinary native reads and Action Item/chat changes run directly. Destructive,
