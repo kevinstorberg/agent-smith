@@ -79,6 +79,14 @@ export const test = base.extend<{ fixtureAPI: OfflineAPI }>({
       approved: 0,
       rejected: 0,
     });
+    register('GET', '/api/proposals/generation', {
+      job_id: 1,
+      device_name: 'test-device',
+      status: 'idle',
+      message: 'Generation has not run yet.',
+      execution_id: null,
+      last_success_at: null,
+    });
     const requests: NetworkEntry[] = [];
     const violations: NetworkEntry[] = [];
     const expectedBlocks = new Set<string>();

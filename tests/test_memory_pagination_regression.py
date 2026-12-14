@@ -548,11 +548,9 @@ def test_missing_delete_cleanup_failure_remains_dirty(catalog, monkeypatch):
         listing_catalog.select_page(index.source)
 
 
-def test_recent_job_reads_all_501_qualifying_bodies_in_fifty_row_pages(
+def test_explicit_lookback_reads_all_501_qualifying_bodies_in_fifty_row_pages(
     catalog, monkeypatch
 ):
-    from services.graphs.library import improve
-
     index = catalog(503)
     lifecycle = install_explicit_bulk(monkeypatch, index)
     forbid_listing_hydration(monkeypatch, index)
@@ -577,7 +575,12 @@ def test_recent_job_reads_all_501_qualifying_bodies_in_fifty_row_pages(
             (index.source.key, ids[500]),
         )
 
-    entries = improve._recent_memory_entries(None, 7)
+    entries = [
+        (str(row["id"]), row["content"])
+        for row in db.iter_recent_memories(
+            repo=None, changed_after=datetime.now(timezone.utc) - timedelta(days=7)
+        )
+    ]
 
     assert len(entries) == 501
     assert {id for id, _ in entries} == set(ids[:501])

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../api';
 import type { Proposal } from '../api';
 import { Pagination } from '../components/Pagination';
+import { HarnessProposalGeneration } from '../components/HarnessProposalGeneration';
 import { FilterBar } from '../components/FilterBar';
 import { DateCell } from '../components/table';
 import { ScrollableTable } from '../components/ScrollableTable';
@@ -26,7 +27,6 @@ export function ProposalsIndexPage() {
   const debouncedQuery = useDebouncedValue(query);
   const countRead = useProposalCounts().harness;
   const counts = countRead.error ? null : countRead.data;
-  const [generating, setGenerating] = useState(false);
   const navigate = useNavigate();
   const { notify } = useNotification();
   const refreshCounts = useRefreshProposalCounts();
@@ -73,6 +73,10 @@ export function ProposalsIndexPage() {
   const updating =
     loading || (!error && !dataCurrent) || query !== debouncedQuery;
   const accepted = !error && !updating;
+  const generationCompleted = useCallback(() => {
+    void latestRefresh.current({ showLoading: false });
+    refreshCounts();
+  }, [refreshCounts]);
 
   async function quickReview(proposal: Proposal, action: 'approve' | 'reject') {
     setBusyIds((prev) => new Set(prev).add(proposal.id));
@@ -102,38 +106,9 @@ export function ProposalsIndexPage() {
     }
   }
 
-  async function handleGenerate() {
-    setGenerating(true);
-    try {
-      await api.proposals.generate();
-      if (mounted.current)
-        notify(
-          'Generation started — refresh shortly; run status is under Jobs',
-          'success',
-        );
-    } catch (err) {
-      if (mounted.current)
-        notify(
-          `Generate failed: ${err instanceof Error ? err.message : String(err)}`,
-          'error',
-        );
-    } finally {
-      if (mounted.current) setGenerating(false);
-    }
-  }
-
   return (
     <div className="proposals-page">
-      <div className="page-header">
-        <h2 className="page-title">Proposals</h2>
-        <button
-          className="btn btn-primary"
-          onClick={handleGenerate}
-          disabled={generating}
-        >
-          {generating ? 'Starting...' : 'Generate now'}
-        </button>
-      </div>
+      <HarnessProposalGeneration onCompleted={generationCompleted} />
 
       <FilterBar
         nameValue={query}

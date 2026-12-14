@@ -32,13 +32,13 @@ from services.proposals.service import (
     proposed_item,
     reject_proposal,
 )
+from services.proposals.generation import GENERATE_JOB_NAME, generation_status
 
 log = logging.getLogger("proposals.router")
 
 router = APIRouter()
 
 # Name of the background job the "Generate now" button (and the scheduler) runs.
-GENERATE_JOB_NAME = "improvement-proposals"
 
 
 @router.get("")
@@ -62,6 +62,11 @@ def list_all(
 @router.get("/counts")
 def counts():
     return count_by_status()
+
+
+@router.get("/generation")
+def generation():
+    return generation_status()
 
 
 @router.get("/{proposal_id}")
@@ -109,6 +114,12 @@ async def generate():
             ),
         )
 
+    current = generation_status()
+    if current["status"] == "running":
+        raise HTTPException(
+            status_code=409,
+            detail="Harness proposal generation is already running; follow its status here.",
+        )
     task = asyncio.create_task(execute_job(job), name=f"proposals-generate-{job['id']}")
     task.add_done_callback(_log_generate_outcome)
     return {"started": True, "job_id": job["id"]}

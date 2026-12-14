@@ -17,6 +17,16 @@ vi.mock('../../api', () => ({
   api: {
     actionItemProposals: { counts: vi.fn() },
     proposals: {
+      generation: vi
+        .fn()
+        .mockResolvedValue({
+          job_id: 1,
+          device_name: 'test-device',
+          status: 'idle',
+          message: 'Generation has not run yet.',
+          execution_id: null,
+          last_success_at: null,
+        }),
       list: vi.fn(),
       counts: vi.fn(),
       approve: vi.fn(),

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 
 from psycopg2.extras import RealDictCursor
 
@@ -104,6 +105,52 @@ def _document_excerpt(body: str, words: list[str]) -> str:
 
 class PlanModel(BaseModel):
     table = "plans"
+
+    @classmethod
+    def recent_drafts(
+        cls,
+        *,
+        project: str | None,
+        since: datetime,
+        before: datetime,
+        query: str = "",
+        limit: int = 5,
+        offset: int = 0,
+    ) -> dict:
+        words = _document_query(query or "recent", project, "draft", limit, offset)
+        if (
+            any(
+                not isinstance(value, datetime) or value.utcoffset() is None
+                for value in (since, before)
+            )
+            or since > before
+        ):
+            raise ValueError(
+                "Draft lookback requires ordered timezone-aware boundaries"
+            )
+        clauses, params = _scope_filters(project, "draft")
+        clauses.append("COALESCE(updated_at,created_at) BETWEEN %s AND %s")
+        params.extend((since, before))
+        if query:
+            predicates, values = _document_predicates(words)
+            clauses.extend(predicates)
+            params.extend(values)
+        with (
+            get_connection() as conn,
+            conn.cursor(cursor_factory=RealDictCursor) as cur,
+        ):
+            cur.execute("SET LOCAL statement_timeout='5s'")
+            cur.execute(
+                f"SELECT {', '.join(_METADATA_FIELDS)} FROM {cls.table} WHERE {' AND '.join(clauses)} "
+                "ORDER BY updated_at DESC, id DESC LIMIT %s OFFSET %s",
+                (*params, limit + 1, offset),
+            )
+            rows = [cls.serialize_timestamps(dict(row)) for row in cur.fetchall()]
+        return {
+            "items": rows[:limit],
+            "has_more": len(rows) > limit,
+            "next_offset": offset + limit if len(rows) > limit else None,
+        }
 
     @classmethod
     def create(
