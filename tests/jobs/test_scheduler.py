@@ -161,7 +161,10 @@ async def test_seed_schedule_resumes_each_job_from_its_last_run(monkeypatch):
     """A restart must neither push a job a full interval out nor skip one that fell due while down."""
     now = datetime.now(timezone.utc)
     every_two_days = {"days": 2}
-    jobs = [{"id": job_id, "schedule_config": every_two_days} for job_id in (1, 2, 3)]
+    jobs = [
+        {"id": job_id, "schedule_config": every_two_days, "created_at": now.isoformat()}
+        for job_id in (1, 2, 3)
+    ]
     last_runs = {1: now - timedelta(days=1), 2: now - timedelta(days=3), 3: None}
     monkeypatch.setattr(JobScheduler, "_eligible_jobs", lambda self: jobs)
     monkeypatch.setattr(

@@ -39,6 +39,14 @@ vi.mock('../../api', () => ({
   api: {
     actionItemProposals: { counts: vi.fn() },
     proposals: {
+      generation: vi.fn().mockResolvedValue({
+        job_id: 1,
+        device_name: 'test-device',
+        status: 'idle',
+        message: 'Generation has not run yet.',
+        execution_id: null,
+        last_success_at: null,
+      }),
       list: vi.fn(),
       counts: vi.fn(),
       generate: vi.fn(),
@@ -194,6 +202,7 @@ describe('ProposalsIndexPage', () => {
       initialEntries: ['/proposals'],
     });
 
+    await waitFor(() => expect(screen.getByText('Generate now')).toBeEnabled());
     fireEvent.click(screen.getByText('Generate now'));
 
     await waitFor(() => expect(mockGenerate).toHaveBeenCalled());
@@ -214,6 +223,7 @@ describe('ProposalsIndexPage', () => {
       initialEntries: ['/proposals'],
     });
 
+    await waitFor(() => expect(screen.getByText('Generate now')).toBeEnabled());
     fireEvent.click(screen.getByText('Generate now'));
 
     await waitFor(() =>

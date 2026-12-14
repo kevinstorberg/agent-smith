@@ -1097,6 +1097,21 @@ export interface JobExecution {
   result: Record<string, unknown>;
 }
 
+export interface ProposalGenerationStatus {
+  job_id: number | null;
+  device_name: string;
+  runs_on_device?: boolean;
+  schedule_enabled?: boolean;
+  status: string;
+  message: string;
+  execution_id: number | null;
+  started_at?: string;
+  completed_at?: string | null;
+  device?: string;
+  created?: number;
+  last_success_at: string | null;
+}
+
 export interface GraphJob extends Job {
   configs: JobConfig[];
   runs_on_device: boolean;
@@ -2106,6 +2121,7 @@ export const api = {
     remove: (id: number) => del(`/action-item-proposals/${id}`),
   },
   proposals: {
+    generation: () => get<ProposalGenerationStatus>('/proposals/generation'),
     list: (status?: string, pagination?: ResourceListParams) => {
       const params = resourceListParams(pagination);
       if (status) params.status = status;

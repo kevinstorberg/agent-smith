@@ -64,6 +64,7 @@ def create_rubric_agent(
     model_role: str,
     on_evaluation: Callable[[dict], None] | None = None,
     tools: list | None = None,
+    middleware: list | None = None,
 ):
     try:
         from services.graphs.rubric_context import FullContextRubricMiddleware
@@ -78,6 +79,7 @@ def create_rubric_agent(
         tools=tools,
         system_prompt=system_prompt,
         middleware=[
+            *(middleware or []),
             FullContextRubricMiddleware(
                 model=build_chat_model(f"{model_role}_grader"),
                 system_prompt=grader_prompt,

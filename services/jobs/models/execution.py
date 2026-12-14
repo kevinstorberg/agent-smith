@@ -48,12 +48,20 @@ class JobExecutionModel(BaseModel):
             # Eligibility cannot change before an admitted execution is visible in history.
             with conn.cursor() as cur:
                 cur.execute(
-                    """SELECT id FROM background_jobs
-                    WHERE id=%s AND state='active' AND (%s OR schedule_enabled) FOR SHARE""",
+                    """SELECT id, input_params FROM background_jobs
+                    WHERE id=%s AND state='active' AND (%s OR schedule_enabled) FOR UPDATE""",
                     (job_id, not automatic),
                 )
-                if cur.fetchone() is None:
+                job = cur.fetchone()
+                if job is None:
                     return None
+                if job[1].get("graph_type") == "improve":
+                    cur.execute(
+                        "SELECT id FROM job_executions WHERE job_id=%s AND device=%s AND status='running' LIMIT 1",
+                        (job_id, device_name),
+                    )
+                    if cur.fetchone() is not None:
+                        return None
             if automatic and not job_targets(
                 list_configs(job_id, conn=conn), device_name
             ):
@@ -61,6 +69,36 @@ class JobExecutionModel(BaseModel):
             return super().create(
                 conn=conn, job_id=job_id, status=status, device=device_name
             )
+
+    @classmethod
+    def latest(
+        cls,
+        job_id: int,
+        *,
+        device: str | None = None,
+        status: str | None = None,
+        exclude_status: str | None = None,
+    ) -> dict | None:
+        cls._validate_id(job_id)
+        clauses, params = ["job_id=%s"], [job_id]
+        for name, value in (("device", device), ("status", status)):
+            if value is not None:
+                clauses.append(f"{name}=%s")
+                params.append(value)
+        if exclude_status is not None:
+            clauses.append("status!=%s")
+            params.append(exclude_status)
+        with (
+            get_connection() as conn,
+            conn.cursor(cursor_factory=RealDictCursor) as cur,
+        ):
+            cur.execute("SET LOCAL statement_timeout='5s'")
+            cur.execute(
+                f"SELECT * FROM {cls.table} WHERE {' AND '.join(clauses)} ORDER BY started_at DESC,id DESC LIMIT 1",
+                params,
+            )
+            row = cur.fetchone()
+        return cls.serialize_timestamps(dict(row)) if row else None
 
     @classmethod
     def complete(

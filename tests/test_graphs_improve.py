@@ -1,16 +1,9 @@
-"""Improve graph end-to-end with fakes (tracer bullet 3).
-
-Mirrors the opinion-graph test approach: the LLM stack (curator reader model,
-deep agent, rubric) is faked, everything else — dispatch, curator fan-out,
-the file_proposal tool, staging, persistence — runs for real against the DB.
-"""
+"""Native proposal persistence through bounded discovery with fake models and retrieval."""
 
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
 import json
-from uuid import uuid4
 
 import pytest
 
@@ -41,32 +34,23 @@ def _clean_rows():
             cur.execute("DELETE FROM plans WHERE title LIKE 'improvetest %'")
 
 
-class _FakeReaderModel:
-    """Stands in for the curator map/reduce model; records every prompt it sees."""
-
-    def __init__(self):
-        self.calls: list[str] = []
-
-    async def ainvoke(self, messages):
-        self.calls.append("\n".join(getattr(m, "content", "") for m in messages))
-
-        class _Reply:
-            content = "- theme: rules are repeatedly misread [plan 1]"
-
-        return _Reply()
-
-
 def _patch_llm_stack(
     monkeypatch, *, file_calls: list[dict], rubric_result: str = "satisfied"
 ):
-    """Fake rules, reader model, and deep agent. The fake agent invokes the real
+    """Fake rules, retrieval, and curator. The fake agent invokes the real
     file_proposal tool with each entry in file_calls, then reports rubric_result."""
     from services.graphs.library import improve
 
-    reader = _FakeReaderModel()
+    from services.memory import db
+
     monkeypatch.setattr(improve, "_load_selected_rules", lambda: FAKE_RULES)
+    monkeypatch.setattr(db, "search", lambda *args, **kwargs: [])
     monkeypatch.setattr(
-        improve, "build_chat_model", lambda role, fallback_role=None: reader
+        db,
+        "iter_recent_memories",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("Exhaustive memory scan is forbidden")
+        ),
     )
 
     captured: dict = {}
@@ -92,7 +76,6 @@ def _patch_llm_stack(
         return _FakeAgent()
 
     monkeypatch.setattr(improve, "create_rubric_agent", _fake_create_rubric_agent)
-    captured["reader"] = reader
     return captured
 
 
@@ -144,49 +127,11 @@ def test_improve_files_and_persists_a_proposal(monkeypatch):
 
     # The agent received curator findings, inventory, and the persona prompt.
     message = captured["payload"]["messages"][0].content
-    assert (
-        "Findings from recent draft plans and their second-opinion reviews" in message
-    )
-    assert "improvetest_rule" in message  # inventory lists it
+    assert "Captured discovery" in message
+    assert "improvetest plan" in message
+    assert "get_plan" in captured["tools_by_name"]
     assert "Pragmatic Engineer" in captured["system_prompt"]
     assert "Staged proposal" in captured["tool_results"][0]
-
-
-def test_recent_draft_entries_couples_feedback_and_excludes_final():
-    from services.graphs.library.improve import _recent_draft_entries
-
-    draft_id = create_plan("improvetest draft", "DRAFT BODY", status="draft")
-    create_feedback(draft_id, "FIRST REVIEW")
-    create_feedback(draft_id, "SECOND REVIEW")
-    create_plan("improvetest final", "FINAL BODY")  # status='final' -> excluded
-    nofb_id = create_plan("improvetest nofb", "NO FEEDBACK BODY", status="draft")
-
-    by_id = {eid: text for eid, text in _recent_draft_entries(None, 30)}
-
-    # Final plans are excluded; only drafts gathered.
-    assert all("FINAL BODY" not in text for text in by_id.values())
-
-    # Draft coupled with both reviews, full text, no truncation.
-    draft_text = by_id[str(draft_id)]
-    assert "DRAFT BODY" in draft_text
-    assert "FIRST REVIEW" in draft_text and "SECOND REVIEW" in draft_text
-    assert "Second-opinion review" in draft_text
-
-    # Draft without feedback: still included, no review section.
-    nofb_text = by_id[str(nofb_id)]
-    assert "NO FEEDBACK BODY" in nofb_text
-    assert "Second-opinion review" not in nofb_text
-
-
-def test_curators_run_sequentially(monkeypatch):
-    from services.graphs.library import improve
-
-    monkeypatch.setattr(improve, "_load_selected_rules", lambda: FAKE_RULES)
-    edges = {(e.source, e.target) for e in improve.build_graph().get_graph().edges}
-
-    assert ("curate_plans", "curate_memories") in edges
-    assert ("curate_memories", "propose") in edges
-    assert ("curate_plans", "propose") not in edges
 
 
 def test_improve_zero_proposals_is_a_valid_success(monkeypatch):
@@ -195,6 +140,20 @@ def test_improve_zero_proposals_is_a_valid_success(monkeypatch):
     summary = json.loads(asyncio.run(dispatch("improve", INPUTS)))
 
     assert summary == {"created": 0, "skipped_duplicates": 0, "proposal_ids": []}
+
+
+def test_source_failure_does_not_become_a_successful_empty_review(monkeypatch):
+    from services.memory import db
+
+    captured = _patch_llm_stack(monkeypatch, file_calls=[])
+
+    def fail(*args, **kwargs):
+        raise ValueError("Synthetic malformed source timestamp")
+
+    monkeypatch.setattr(db, "search", fail)
+    with pytest.raises(ValueError, match="malformed source timestamp"):
+        asyncio.run(dispatch("improve", INPUTS))
+    assert "payload" not in captured
 
 
 def test_improve_terminal_rubric_failure_raises(monkeypatch):
@@ -278,178 +237,46 @@ def test_improve_caps_file_proposal_tool_at_one(monkeypatch):
     assert captured_caps == [1]
 
 
-def test_curator_digest_never_truncates(monkeypatch):
-    """Every entry id must reach the model even when the corpus spans many chunks."""
-    from services.graphs.library.improve import CHUNK_CHAR_BUDGET, _digest
+def test_large_corpus_generates_without_reader_map_calls_or_catalog_scan(monkeypatch):
+    from services.api.routers.proposals import list_all
+    from services.graphs import model_factory
 
-    reader = _FakeReaderModel()
-    entries = [(f"id-{i}", "x" * (CHUNK_CHAR_BUDGET // 3)) for i in range(10)]
-
-    digest = asyncio.run(_digest(reader, "plan", entries))
-
-    map_calls = reader.calls[:-1]  # last call is the reduce pass
-    seen = "".join(map_calls)
-    assert all(f"[plan id-{i}]" in seen for i in range(10))
-    assert len(map_calls) > 1
-    assert digest  # reduce output
-
-
-def test_curator_digest_empty_window():
-    from services.graphs.library.improve import _digest
-
-    digest = asyncio.run(_digest(_FakeReaderModel(), "memory", []))
-    assert digest == "No memory entries in the lookback window."
-
-
-def test_complete_draft_gather_sends_oldest_in_scope_plan_and_full_reviews_to_model():
-    from services.graphs.library import improve
-
-    project = "full-draft-context"
-    body = "BEGIN_FULL_PLAN\n" + "x" * 30_000 + "\nEND_FULL_PLAN"
-    review = "BEGIN_FULL_REVIEW\n" + "y" * 10_000 + "\nEND_FULL_REVIEW"
-    oldest_id = create_plan(
-        "improvetest oldest full draft", body, project=project, status="draft"
+    for number in range(55):
+        create_plan(f"improvetest large {number}", "x" * 30_000, status="draft")
+    upsert_item(
+        "rule",
+        "improvetest_large",
+        content={"body": RULE_BODY, "metadata": {}},
+        agents=ALL_AGENTS,
     )
-    create_feedback(oldest_id, review)
-    with get_connection() as connection, connection.cursor() as cursor:
-        cursor.execute(
-            """INSERT INTO plans (title, body, project, status)
-            SELECT 'improvetest full draft ' || number::text, 'Full draft body ' || number::text, %s, 'draft'
-            FROM generate_series(1, 251) AS number""",
-            (project,),
-        )
-    old_id = create_plan(
-        "improvetest out of window", "OUTSIDE_LOOKBACK", project=project, status="draft"
+    captured = _patch_llm_stack(
+        monkeypatch,
+        file_calls=[
+            {
+                "target_kind": "rule",
+                "action": "update",
+                "target_name": "improvetest_large",
+                "title": "Clarify repeated mistakes",
+                "rationale": "A small reviewable change",
+                "evidence": [{"source": "plan", "id": "1", "note": "pattern"}],
+                "body": RULE_BODY + " A clear additional sentence.",
+            }
+        ],
     )
-    with get_connection() as connection, connection.cursor() as cursor:
-        cursor.execute(
-            "UPDATE plans SET created_at=now()-interval '40 days', updated_at=now()-interval '40 days' WHERE id=%s",
-            (old_id,),
-        )
-    create_plan(
-        "improvetest final excluded", "FINAL_EXCLUDED", project=project, status="final"
+    monkeypatch.setattr(
+        model_factory,
+        "build_chat_model",
+        lambda role: (_ for _ in ()).throw(
+            AssertionError("Only the faked curator should run")
+        ),
     )
-    create_plan(
-        "improvetest other project",
-        "PROJECT_EXCLUDED",
-        project="different-project",
-        status="draft",
+    summary = json.loads(asyncio.run(dispatch("improve", INPUTS)))
+    assert summary["created"] == 1
+    message = captured["payload"]["messages"][0].content
+    assert len(message) < 12_000
+    assert '"has_more": true' in message
+    assert "not an exhaustive corpus review" in message
+    assert any(
+        row["id"] == summary["proposal_ids"][0]
+        for row in list_all(status="pending", limit=100, offset=0)["items"]
     )
-
-    entries = improve._recent_draft_entries(project, 7)
-    reader = _FakeReaderModel()
-    asyncio.run(improve._digest(reader, "plan", entries))
-
-    assert len(entries) == 252
-    requests = "\n".join(reader.calls)
-    assert all(f"[plan {entry_id}]" in requests for entry_id, _ in entries)
-    assert f"[plan {oldest_id}]" in requests and body in requests and review in requests
-    assert all(
-        value not in requests
-        for value in ("OUTSIDE_LOOKBACK", "FINAL_EXCLUDED", "PROJECT_EXCLUDED")
-    )
-
-
-def test_complete_selected_memory_gather_sends_sources_after_five_hundred_to_model(
-    monkeypatch,
-):
-    from services.graphs.library import improve
-    from services.memory import db
-
-    now = datetime.now(timezone.utc)
-    rows = [
-        {
-            "id": f"memory-{number}",
-            "content": f"Complete memory {number}",
-            "created_at": now.isoformat(),
-        }
-        for number in range(1, 502)
-    ]
-    rows.append(
-        {
-            "id": "old-memory",
-            "content": "OUTSIDE_LOOKBACK",
-            "created_at": (now - timedelta(days=40)).isoformat(),
-        }
-    )
-    requested = []
-
-    def selected_memories(*, repo, changed_after):
-        requested.append((repo, changed_after))
-        return [
-            row
-            for row in rows
-            if datetime.fromisoformat(row["created_at"]) >= changed_after
-        ]
-
-    monkeypatch.setattr(db, "iter_recent_memories", selected_memories)
-    entries = improve._recent_memory_entries("selected-project", 7)
-    reader = _FakeReaderModel()
-    asyncio.run(improve._digest(reader, "memory", entries))
-
-    assert len(requested) == 1 and requested[0][0] == "selected-project"
-    assert (
-        now - timedelta(days=7)
-        <= requested[0][1]
-        <= datetime.now(timezone.utc) - timedelta(days=7)
-    )
-    assert len(entries) == 501
-    requests = "\n".join(reader.calls)
-    assert all(f"[memory memory-{number}]" in requests for number in range(1, 502))
-    assert "Complete memory 501" in requests and "OUTSIDE_LOOKBACK" not in requests
-
-
-def test_complete_job_inventory_reaches_proposer_and_research_tool(monkeypatch):
-    from services.graphs.library import improve
-    from services.graphs.tools.improve_tools import list_background_jobs
-    from services.jobs.models.job import create_job
-
-    prefix = "improvetest_full_jobs_" + uuid4().hex + "_"
-    oldest = prefix + "oldest"
-    try:
-        create_job(
-            oldest,
-            {"hours": 1},
-            {"command": "true"},
-            description="Full original job description",
-        )
-        with get_connection() as connection, connection.cursor() as cursor:
-            cursor.execute(
-                """INSERT INTO background_jobs (name, description, schedule_config, input_params)
-                SELECT %s || number::text, 'Complete job definition', '{"hours":1}'::jsonb, '{"command":"true"}'::jsonb
-                FROM generate_series(1, 205) AS number""",
-                (prefix,),
-            )
-        captured = _patch_llm_stack(monkeypatch, file_calls=[])
-        monkeypatch.setattr(improve, "_recent_draft_entries", lambda *args: [])
-        monkeypatch.setattr(improve, "_recent_memory_entries", lambda *args: [])
-
-        asyncio.run(dispatch("improve", INPUTS))
-        research_rows = json.loads(list_background_jobs.invoke({}))
-
-        prompt = captured["payload"]["messages"][0].content
-        assert prompt.count(prefix) == 206 and oldest in prompt
-        selected = [row for row in research_rows if row["name"].startswith(prefix)]
-        assert len(selected) == 206
-        original = next(row for row in selected if row["name"] == oldest)
-        assert original["description"] == "Full original job description"
-        assert original["input_params"] == {"command": "true"}
-    finally:
-        with get_connection() as connection, connection.cursor() as cursor:
-            cursor.execute(
-                "DELETE FROM background_jobs WHERE name LIKE %s", (prefix + "%",)
-            )
-
-
-def test_disappearing_draft_fails_gather_instead_of_supplying_partial_context(
-    monkeypatch,
-):
-    from services.api.models import plan
-    from services.graphs.library import improve
-
-    summary = {"id": 123, "updated_at": datetime.now(timezone.utc).isoformat()}
-    monkeypatch.setattr(plan, "list_plans", lambda **kwargs: ([summary], 1))
-    monkeypatch.setattr(plan, "get_plan", lambda plan_id: None)
-
-    with pytest.raises(GraphContractError, match="Draft plan 123 disappeared"):
-        improve._recent_draft_entries(None, 7)

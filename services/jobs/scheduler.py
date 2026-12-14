@@ -25,7 +25,7 @@ import logging
 import os
 import signal
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from services.config import (
     DEVICE_NAME,
@@ -33,9 +33,9 @@ from services.config import (
     JOB_POLL_INTERVAL,
 )
 from services.jobs.models.execution import (
+    JobExecutionModel,
     complete_execution,
     create_execution,
-    list_executions_for_job,
     reconcile_running_executions,
 )
 from services.jobs.models.job import list_jobs
@@ -55,8 +55,6 @@ log = logging.getLogger("jobs.scheduler")
 # How often (seconds) to emit a repeat "still failing" summary while an identical
 # tick failure persists. Bounds outage log volume independent of poll frequency.
 TICK_ERROR_LOG_INTERVAL_SECONDS = 60.0
-# Recent executions searched for this device's last run when seeding the schedule.
-LAST_RUN_LOOKBACK = 50
 
 
 def _utcnow() -> datetime:
@@ -65,11 +63,10 @@ def _utcnow() -> datetime:
 
 def _last_run_started(job_id: int, device: str) -> datetime | None:
     """When this device last started the job; runs a shutdown interrupted don't count."""
-    executions, _ = list_executions_for_job(job_id, limit=LAST_RUN_LOOKBACK)
-    for execution in executions:
-        if execution["device"] == device and execution["status"] != "interrupted":
-            return datetime.fromisoformat(execution["started_at"])
-    return None
+    latest = JobExecutionModel.latest(
+        job_id, device=device, exclude_status="interrupted"
+    )
+    return datetime.fromisoformat(latest["started_at"]) if latest else None
 
 
 def _truncate(data: bytes, limit: int) -> str:
@@ -170,7 +167,7 @@ async def execute_job(
             **_job_result(
                 time.monotonic(),
                 success=False,
-                error=f"Job {job_id} is not active. Review its status before running it.",
+                error=f"Job {job_id} is not active, not permitted, or already running. Review its status before running it.",
             ),
             "skipped": True,
         }
@@ -406,12 +403,16 @@ class JobScheduler:
                     job.get("schedule_config"),
                 )
                 continue
-            last_run = await asyncio.to_thread(
-                _last_run_started, job["id"], self.device_name
-            )
-            self._next_run[job["id"]] = (
-                max(last_run + interval, now) if last_run else now + interval
-            )
+            self._next_run[job["id"]] = await self._initial_due(job, interval, now)
+
+    async def _initial_due(
+        self, job: dict, interval: timedelta, now: datetime
+    ) -> datetime:
+        last_run = await asyncio.to_thread(
+            _last_run_started, job["id"], self.device_name
+        )
+        anchor = last_run or datetime.fromisoformat(job["created_at"])
+        return max(anchor + interval, now)
 
     def _dispatch(self, job: dict) -> None:
         job_id = job["id"]
@@ -481,9 +482,6 @@ class JobScheduler:
             except ValueError:
                 continue
             next_run = self._next_run.get(job_id)
-            if next_run is None:
-                self._next_run[job_id] = now + interval
-                next_run = self._next_run[job_id]
             try:
                 requested = await asyncio.to_thread(has_requested_work, job)
             except Exception as error:
@@ -493,6 +491,11 @@ class JobScheduler:
                     type(error).__name__,
                 )
                 requested = False
+            if next_run is None:
+                next_run = (
+                    now if requested else await self._initial_due(job, interval, now)
+                )
+                self._next_run[job_id] = next_run
             if next_run <= now or requested:
                 self._next_run[job_id] = now + interval
                 self._dispatch(job)

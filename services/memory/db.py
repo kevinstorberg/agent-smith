@@ -727,7 +727,11 @@ def search_page(
     limit: int | None = None,
     offset: int = 0,
     meeting_only: bool = False,
+    *,
+    record_access: bool = True,
 ) -> tuple[list[dict], int]:
+    if type(record_access) is not bool:
+        raise ValueError("record_access must be a boolean")
     if not isinstance(query, str) or not query.strip():
         raise ValueError("Search query must not be empty")
     _validate_scope(repo, tags)
@@ -742,7 +746,7 @@ def search_page(
         rows, repo=repo, tags=tags, sort=sort, meeting_only=meeting_only
     )
     selected, total = _page(result, limit, offset)
-    return _record_access(selected), total
+    return (_record_access(selected) if record_access else selected), total
 
 
 def search(
@@ -752,9 +756,17 @@ def search(
     sort: str | None = None,
     limit: int | None = None,
     meeting_only: bool = False,
+    *,
+    record_access: bool = True,
 ) -> list[dict]:
     return search_page(
-        query, repo=repo, tags=tags, sort=sort, limit=limit, meeting_only=meeting_only
+        query,
+        repo=repo,
+        tags=tags,
+        sort=sort,
+        limit=limit,
+        meeting_only=meeting_only,
+        record_access=record_access,
     )[0]
 
 
