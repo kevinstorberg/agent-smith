@@ -78,12 +78,14 @@ def _resolve_and_partition(
 ) -> tuple[list[dict], dict[str, list[dict]]]:
     """Resolve sync targets for all items and partition into global vs per-repo.
 
-    Fetches all items regardless of legacy agent/enabled columns — config rows
-    are the sole authority for sync decisions.
+    Disabled destinations still need an empty publication to retire managed files.
     """
     from services.api.models.shared.harness import list_items_full
     from services.api.models.harness_config import list_configs
-    from services.api.models.shared.sync import resolve_sync_targets
+    from services.api.models.shared.sync import (
+        configured_sync_targets,
+        resolve_sync_targets,
+    )
 
     rows = list_items_full(item_type)
     global_items: list[dict] = []
@@ -91,9 +93,11 @@ def _resolve_and_partition(
 
     for row in rows:
         configs = list_configs(row["id"], item_type)
-        targets = resolve_sync_targets(
-            {**row, "configs": configs}, agent=agent, device_name=device_name
-        )
+        item = {**row, "configs": configs}
+        for target in configured_sync_targets(item, agent, device_name):
+            if target != "*":
+                repo_items.setdefault(target, [])
+        targets = resolve_sync_targets(item, agent=agent, device_name=device_name)
         for target in targets:
             if target == "*":
                 global_items.append(row)
@@ -319,7 +323,10 @@ def sync_item(
     item_type: str, item_id: int, device_name: str = "", *, dry_run: bool = False
 ) -> dict:
     from services.api.models.shared.harness import get_item_by_id, _table
-    from services.api.models.shared.sync import resolve_sync_targets
+    from services.api.models.shared.sync import (
+        configured_sync_targets,
+        resolve_sync_targets,
+    )
     from scripts.shared.agents import AGENT_TARGETS
     from scripts.shared.mcp_utils import sync_mcp
     from scripts.shared.hook_utils import sync_hooks
@@ -337,16 +344,20 @@ def sync_item(
             "message": f"{item_type} with id {item_id} not found",
         }
 
-    agents_to_sync = []
-    item_agents = item.get("agents", [])
-
-    if item_agents:
-        agents_to_sync = [a for a in item_agents if a in AGENT_TARGETS]
-    else:
-        for agent in AGENT_TARGETS:
-            targets = resolve_sync_targets(item, agent=agent, device_name=device_name)
-            if targets:
-                agents_to_sync.append(agent)
+    destinations_by_agent = {
+        agent: set(configured_sync_targets(item, agent, device_name))
+        for agent in AGENT_TARGETS
+    }
+    agents_to_sync = [
+        agent for agent, destinations in destinations_by_agent.items() if destinations
+    ]
+    if item_type not in {"rule", "skill"}:
+        agents_to_sync = [
+            agent
+            for agent in (item.get("agents") or AGENT_TARGETS)
+            if agent in AGENT_TARGETS
+            and (item.get("agents") or resolve_sync_targets(item, agent, device_name))
+        ]
 
     if not agents_to_sync:
         return {
@@ -357,7 +368,7 @@ def sync_item(
         }
 
     def selected_destinations(agent: str) -> set[str]:
-        return set(resolve_sync_targets(item, agent=agent, device_name=device_name))
+        return destinations_by_agent[agent]
 
     withheld: list[str] = []
     sync_dispatch = {
@@ -376,7 +387,7 @@ def sync_item(
         print(f"[{agent}/{item_type}]")
         sync_dispatch[item_type](agent)
 
-        if item_type == "rule" and item.get("clone_as_skill"):
+        if item_type == "rule":
             print(f"[{agent}/skills (clone)]")
             sync_skills(
                 agent, dry_run, device_name, destinations=selected_destinations(agent)

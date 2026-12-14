@@ -215,19 +215,31 @@ def test_item_sync_successive_kinds_cannot_leak_a_partial_inventory(deployment):
 @pytest.mark.parametrize(
     "kind,clone", [("rule", False), ("skill", False), ("rule", True)]
 )
-def test_item_sync_with_no_selected_destination_does_not_publish_another_inventory(
+def test_item_sync_disabled_config_reconciles_its_previous_destination(
     deployment, kind, clone
 ):
     selected = deployment.add(kind, "selected", clone=clone)
     sibling = deployment.add(kind, "sibling", clone=clone)
     deployment.publish()
-    before = snapshot(deployment.roots["claude"])
     selected["configs"][0]["enabled"] = False
     sibling["content"]["body"] = (
         "Changed source must not cause an unrelated publication\n"
     )
     assert fs.sync_item(kind, selected["id"])["success"]
-    assert snapshot(deployment.roots["claude"]) == before
+    cfg = deployment.config("*")
+    if kind == "rule":
+        assert (
+            selected["content"]["body"].strip()
+            not in Path(cfg["rules_file"]).read_text()
+        )
+        assert not (Path(cfg["rules_dir"]) / "selected.md").exists()
+    if kind == "skill" or clone:
+        assert not (Path(cfg["skills_dir"]) / "selected/SKILL.md").exists()
+    assert sibling["content"]["body"].strip() in (
+        Path(cfg["rules_file"]).read_text()
+        if kind == "rule"
+        else (Path(cfg["skills_dir"]) / "sibling/SKILL.md").read_text()
+    )
 
 
 @pytest.mark.parametrize(
@@ -251,3 +263,98 @@ def test_full_sync_keeps_default_all_destination_behavior(deployment, publisher,
         assert (
             Path(repo_cfg["skills_dir"]) / "repo_item/SKILL.md"
         ).read_text() == repo_row["content"]["body"]
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex"])
+@pytest.mark.parametrize("scope", ["global", "repository"])
+@pytest.mark.parametrize(
+    "kind,clone", [("rule", False), ("skill", False), ("rule", True)]
+)
+@pytest.mark.parametrize("mode", ["full", "item"])
+def test_disabling_master_retires_owned_outputs_and_reenable_restores(
+    deployment, agent, scope, kind, clone, mode
+):
+    target = "*" if scope == "global" else deployment.repos[0]
+    selected = deployment.add(kind, "selected", target, agent=agent, clone=clone)
+    sibling = deployment.add(kind, "sibling", target, agent=agent, clone=clone)
+    deployment.publish()
+    cfg = deployment.config(target, agent)
+    selected["enabled"] = False
+
+    def publish():
+        if mode == "item":
+            return fs.sync_item(kind, selected["id"], "test-device")
+        deployment.publish()
+
+    publish()
+    if kind == "rule":
+        rules = Path(cfg["rules_file"]).read_text()
+        assert selected["content"]["body"].strip() not in rules
+        assert sibling["content"]["body"].strip() in rules
+    if kind == "skill" or clone:
+        assert not (Path(cfg["skills_dir"]) / "selected/SKILL.md").exists()
+        assert (Path(cfg["skills_dir"]) / "sibling/SKILL.md").exists()
+    selected["enabled"] = True
+    publish()
+    if kind == "rule":
+        assert (
+            selected["content"]["body"].strip() in Path(cfg["rules_file"]).read_text()
+        )
+    if kind == "skill" or clone:
+        assert (Path(cfg["skills_dir"]) / "selected/SKILL.md").exists()
+
+
+@pytest.mark.parametrize("kind", ["rule", "skill"])
+def test_full_sync_retires_final_disabled_repository_item(deployment, kind):
+    selected = deployment.add(kind, "last_item", deployment.repos[0], agent="codex")
+    deployment.publish()
+    cfg = deployment.config(deployment.repos[0], "codex")
+    selected["configs"][0]["enabled"] = False
+    deployment.publish()
+    if kind == "rule":
+        assert (
+            selected["content"]["body"].strip()
+            not in Path(cfg["rules_file"]).read_text()
+        )
+    else:
+        assert not (Path(cfg["skills_dir"]) / "last_item/SKILL.md").exists()
+
+
+def test_disabled_item_preview_preserves_disk_and_owned_local_edits(deployment):
+    selected = deployment.add("skill", "selected", agent="codex")
+    deployment.publish()
+    cfg = deployment.config("*", "codex")
+    path = Path(cfg["skills_dir"]) / "selected/SKILL.md"
+    path.write_text("Owner local edit must survive retirement")
+    manual = Path(cfg["skills_dir"]) / "manual.txt"
+    manual.write_text("Not managed")
+    selected["enabled"] = False
+    before = snapshot(deployment.roots["codex"])
+    fs.sync_item("skill", selected["id"], "test-device", dry_run=True)
+    assert snapshot(deployment.roots["codex"]) == before
+    fs.sync_item("skill", selected["id"], "test-device")
+    assert path.read_text() == "Owner local edit must survive retirement"
+    assert manual.read_text() == "Not managed"
+
+
+@pytest.mark.parametrize("agent", ["claude", "codex", "gemini"])
+def test_disabled_master_overrides_enabled_deployment_config(agent):
+    from services.api.models.shared.sync import (
+        configured_sync_targets,
+        resolve_sync_targets,
+    )
+
+    item = {
+        "enabled": False,
+        "configs": [
+            {
+                "device": "*",
+                "repo": "*",
+                "agents": [agent],
+                "enabled": True,
+                "exclude": False,
+            }
+        ],
+    }
+    assert resolve_sync_targets(item, agent, "device") == []
+    assert configured_sync_targets(item, agent, "device") == ["*"]
