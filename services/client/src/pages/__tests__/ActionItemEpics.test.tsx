@@ -11,7 +11,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   api,
   ApiError,
@@ -20,6 +20,7 @@ import {
 } from '../../api';
 import { ActionItemsIndexPage } from '../ActionItemsIndexPage';
 import { renderWithProviders } from '../../test-utils';
+import { stubWideViewport } from '../../test-utils/viewport';
 import { actionItem, deferred } from './actionItemFixture';
 import {
   epicGroup,
@@ -54,6 +55,7 @@ vi.mock('../../api', async (original) => {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  stubWideViewport();
   document.cookie = 'agent-smith.ui.v1=; Path=/; Max-Age=0';
   vi.mocked(api.actionItemProjects.list).mockResolvedValue({
     items: [],
@@ -74,6 +76,7 @@ beforeEach(() => {
     id: 10,
   });
 });
+afterEach(() => vi.unstubAllGlobals());
 
 it('always links to the independent Epic manager while keeping existing creation available', async () => {
   renderWithProviders(<ActionItemsIndexPage />, {

@@ -90,7 +90,7 @@ jobs:
             script: test
           - name: Browser regressions
             script: test:browser
-            container_image: mcr.microsoft.com/playwright:v1.65.2-resolute@sha256:c424a656aef80684464f8cf7d7b44317454ebe9899aeb231fc887767fcb28fab
+            container_image: mcr.microsoft.com/playwright:v1.66.0-resolute@sha256:b12142793c89073ba625e38174cb5b5b3229b67ab03748cba8e304acf352029b
 
     defaults:
       run:

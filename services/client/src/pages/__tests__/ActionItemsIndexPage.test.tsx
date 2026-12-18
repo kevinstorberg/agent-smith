@@ -24,6 +24,7 @@ import type { ActionItemGroupedPage } from '../../api';
 import { Link, Route, Routes } from 'react-router';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '../../test-utils';
+import { stubWideViewport } from '../../test-utils/viewport';
 import { POLL_INTERVAL_MS, actionItemSortOptions } from '../../constants';
 import { ActionItemsIndexPage } from '../ActionItemsIndexPage';
 import { NotificationBar } from '../../components/NotificationBar';
@@ -132,6 +133,7 @@ const titles = () =>
 beforeEach(() => {
   document.cookie = 'agent-smith.ui.v1=; Path=/; Max-Age=0';
   vi.resetAllMocks();
+  stubWideViewport();
   vi.mocked(api.actionItemProjects.list).mockResolvedValue({
     items: [
       { id: 1, name: 'Work', created_at: '2026-11-01T12:00:00Z' },
@@ -156,6 +158,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
