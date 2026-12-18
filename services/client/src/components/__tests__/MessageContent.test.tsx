@@ -91,6 +91,27 @@ it('keeps HTML fragment links and Markdown footnotes connected to sanitized IDs'
   );
 });
 
+it('keeps repeated footnotes within their own message', () => {
+  const view = render(
+    <>
+      <MessageContent body={'First reference[^1].\n\n[^1]: First evidence.'} />
+      <MessageContent
+        body={'Second reference[^1].\n\n[^1]: Second evidence.'}
+      />
+    </>,
+  );
+  for (const content of view.container.querySelectorAll('.message-content')) {
+    for (const link of content.querySelectorAll<HTMLAnchorElement>(
+      'a[href^="#"]',
+    )) {
+      const target = document.getElementById(
+        decodeURIComponent(link.hash.slice(1)),
+      );
+      expect(content.contains(target)).toBe(true);
+    }
+  }
+});
+
 it('keeps escaped, inline and fenced HTML examples literal', () => {
   const view = render(
     <MessageContent

@@ -81,7 +81,10 @@ export async function expectMessageMarkup(page: Page, card: Locator) {
   ).toHaveCount(0);
   await expect(card.getByText('Image omitted', { exact: true })).toBeAttached();
   await card.getByRole('link', { name: 'Jump to evidence' }).click();
-  expect(new URL(page.url()).hash).toBe('#user-content-evidence');
+  const targetId = await card
+    .getByRole('heading', { name: 'HTML details', level: 3 })
+    .getAttribute('id');
+  expect(decodeURIComponent(new URL(page.url()).hash.slice(1))).toBe(targetId);
   expect(await page.evaluate(() => 'messageMarkupExecuted' in window)).toBe(
     false,
   );
