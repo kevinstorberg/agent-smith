@@ -13,7 +13,8 @@ langchain-huggingface==1.3.0
 langchain-openai>=1.8.6,<2.0
 langchain-pinecone>=0.2.13
 langgraph>=1.2.21
-pinecone>=7.0.0
+# Pinecone 8+ requires orjson, whose published releases have unresolved advisories.
+pinecone>=7.3.0,<8.0
 sentence-transformers==6.3.0
 psycopg2-binary>=2.9.13
 pgvector>=0.4.1
