@@ -7,6 +7,42 @@ import {
   expectMainContained,
 } from './geometry';
 import { chatPage, chatMessage, chatRoom } from './chatFixture';
+import {
+  expectMessageMarkup,
+  historicalMessage,
+  messageMarkup,
+} from './messageMarkupFixture';
+
+test('Chat formats Markdown and HTML within a full page of messages', async ({
+  page,
+  fixtureAPI,
+}) => {
+  const room = chatRoom();
+  const messages = Array.from({ length: 20 }, (_, index) =>
+    chatMessage(index + 1, {
+      author: 'user',
+      body: index === 19 ? messageMarkup : historicalMessage(index + 1),
+    }),
+  );
+  fixtureAPI.get('/api/chat', { items: [room], total: 1 });
+  fixtureAPI.get('/api/chat/config', { participants: [] });
+  fixtureAPI.get('/api/chat/1/messages', ({ url }: APIRequest) =>
+    chatPage(room, messages, url),
+  );
+  await page.goto('/chat');
+  const transcript = page.locator('#main-content');
+  await expect(transcript.locator('article')).toHaveCount(20);
+  const card = transcript.locator('article').last();
+  await expectMessageMarkup(page, card);
+  if (page.viewportSize()!.width === 320) {
+    await card
+      .getByRole('heading', { name: 'Solution', level: 2 })
+      .scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: test.info().outputPath('chat-formatted-message-mobile.png'),
+    });
+  }
+});
 
 async function transcriptGeometry(transcript: Locator) {
   return transcript.evaluate((element) => {

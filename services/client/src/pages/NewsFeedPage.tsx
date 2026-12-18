@@ -1,7 +1,5 @@
 import { FeedPanel } from '../components/FeedPanel';
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { api, type NewsFeedInput, type NewsFeedKind } from '../api';
 import { Pagination } from '../components/Pagination';
 import { MessageCard } from '../components/MessageCard';
@@ -297,19 +295,7 @@ export function NewsFeedPage() {
                     )}
                   </div>
                 }
-              >
-                <div className="markdown-content">
-                  <ReactMarkdown
-                    remarkPlugins={[remarkGfm]}
-                    skipHtml
-                    components={{
-                      img: ({ alt }) => <span>{alt || 'Image'}</span>,
-                    }}
-                  >
-                    {update.body}
-                  </ReactMarkdown>
-                </div>
-              </MessageCard>
+              />
             ))}
           </div>
         </div>
@@ -399,7 +385,7 @@ export function NewsFeedPage() {
             />
           </div>
           <span className="text-muted-sm">
-            Posting as User · Markdown and links supported
+            Posting as User · Markdown and HTML formatting supported
           </span>
           {postError && (
             <div role="alert">

@@ -512,7 +512,7 @@ test('Enter immediately shows speech, stops recording and reconciles a delayed s
         type: 'ai',
         data: {
           content:
-            '**Ready.**\n\n- One concise result\n- Another result\n\n[Review details](https://example.com/review)\n\n```text\nSaved successfully\n```',
+            '**Ready.**\n\n- One concise result\n- Another result\n\n<h3>HTML response</h3><p><em>Styled reply</em></p>\n\n[Review details](https://example.com/review)\n\n```text\nSaved successfully\n```',
         },
       },
     ],
@@ -523,8 +523,12 @@ test('Enter immediately shows speech, stops recording and reconciles a delayed s
   await expect(dock.getByText(attempts[0].body, { exact: true })).toHaveCount(
     1,
   );
-  await expect(dock.locator('.assistant-answer li')).toHaveCount(2);
-  await expect(dock.locator('.assistant-answer pre code')).toHaveText(
+  await expect(
+    dock.getByRole('heading', { name: 'HTML response', level: 3 }),
+  ).toBeVisible();
+  await expect(dock.locator('.message-content em')).toHaveText('Styled reply');
+  await expect(dock.locator('.message-content li')).toHaveCount(2);
+  await expect(dock.locator('.message-content pre code')).toHaveText(
     'Saved successfully',
   );
   await expect(input).toHaveValue('Preserve the next draft');

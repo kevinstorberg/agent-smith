@@ -279,7 +279,7 @@ it('renders readable Markdown and suppresses tool progress and remote images', a
                     type: 'ai',
                     data: {
                       content:
-                        '**Created**\n\n- First item\n- Second item\n\n[Review](https://example.com/review)\n\n```text\nSaved\n```\n\n![Image omitted](https://example.com/tracker.png)\n\n<script>bad()</script>',
+                        '**Created**\n\n- First item\n- Second item\n\n[Review](https://example.com/review)\n\n<h3>HTML response</h3><p><em>Styled reply</em></p>\n\n```text\nSaved\n```\n\n![Image omitted](https://example.com/tracker.png)\n\n<script>bad()</script>',
                     },
                   },
                 ],
@@ -292,6 +292,10 @@ it('renders readable Markdown and suppresses tool progress and remote images', a
   await screen.findByText('Created');
   const region = screen.getByLabelText('Assistant conversation');
   expect(region.querySelectorAll('ul li')).toHaveLength(2);
+  expect(
+    screen.getByRole('heading', { name: 'HTML response', level: 3 }),
+  ).toBeVisible();
+  expect(region.querySelector('em')).toHaveTextContent('Styled reply');
   expect(region.querySelector('pre code')).toHaveTextContent('Saved');
   expect(region.querySelector('strong')).toHaveTextContent('Agent Smith');
   expect(screen.getByRole('link', { name: 'Review' })).toHaveAttribute(

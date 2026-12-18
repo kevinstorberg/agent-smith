@@ -1,0 +1,75 @@
+.markdown-content.message-content {
+  min-width: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  line-height: 1.6;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.markdown-content.message-content > :first-child {
+  margin-top: 0;
+}
+
+.markdown-content.message-content > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown-content.message-content :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1em 0 0.5em;
+  line-height: 1.3;
+}
+
+.markdown-content.message-content h1 {
+  font-size: 1.4em;
+}
+
+.markdown-content.message-content h2 {
+  font-size: 1.25em;
+}
+
+.markdown-content.message-content h3 {
+  font-size: 1.1em;
+}
+
+.markdown-content.message-content :is(h4, h5, h6) {
+  font-size: 1em;
+}
+
+.markdown-content.message-content :is(p, ul, ol, pre, blockquote) {
+  margin: 0 0 0.7em;
+}
+
+.markdown-content.message-content :is(ul, ol) {
+  padding-left: 1.5em;
+}
+
+.markdown-content.message-content li > :is(ul, ol) {
+  margin-top: 0.4em;
+  margin-bottom: 0;
+}
+
+.markdown-content.message-content a {
+  color: var(--info);
+  text-decoration: underline;
+}
+
+.markdown-content.message-content pre {
+  max-width: 100%;
+  padding: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.markdown-content.message-content table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.markdown-content.message-content :is(th, td) {
+  min-width: 8ch;
+  overflow-wrap: normal;
+}
