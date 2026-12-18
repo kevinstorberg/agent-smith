@@ -152,30 +152,6 @@
   overflow-wrap: anywhere;
 }
 
-.news-feed-update .chat-message-body {
-  white-space: normal;
-}
-
-.news-feed-update .markdown-content {
-  padding: 0;
-  font-size: inherit;
-  overflow-wrap: anywhere;
-}
-
-.news-feed-update .markdown-content > :last-child {
-  margin-bottom: 0;
-}
-
-.news-feed-update .markdown-content pre,
-.news-feed-update .markdown-content table {
-  max-width: 100%;
-  overflow-x: auto;
-}
-
-.news-feed-update .markdown-content table {
-  display: block;
-}
-
 @media (max-width: 600px) {
   .news-feed-composer,
   .news-feed-toolbar,

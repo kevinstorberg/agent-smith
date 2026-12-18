@@ -101,47 +101,6 @@
 .assistant-transcript .chat-message-user {
   max-width: 90%;
 }
-.assistant-answer {
-  white-space: normal;
-}
-.assistant-answer p,
-.assistant-answer ul,
-.assistant-answer ol,
-.assistant-answer pre,
-.assistant-answer blockquote {
-  margin: 0 0 0.7em;
-}
-.assistant-answer > :last-child {
-  margin-bottom: 0;
-}
-.assistant-answer ul,
-.assistant-answer ol {
-  padding-left: 1.4em;
-}
-.assistant-answer pre {
-  padding: 8px;
-  border-radius: 6px;
-  background: var(--surface-elevated);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.assistant-answer code {
-  font-size: 0.9em;
-}
-.assistant-answer a {
-  color: var(--info);
-  text-decoration: underline;
-}
-.assistant-answer table {
-  width: 100%;
-  table-layout: fixed;
-  border-collapse: collapse;
-}
-.assistant-answer th,
-.assistant-answer td {
-  padding: 4px;
-  border: 1px solid var(--control-border);
-}
 .assistant-pagination {
   padding: 6px 12px;
   display: flex;

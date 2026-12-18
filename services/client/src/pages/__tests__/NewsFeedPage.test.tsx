@@ -426,7 +426,7 @@ describe('NewsFeedPage', () => {
       kind: 'handoff',
       project: 'agent-smith',
       handoff_to: 'claude',
-      body: 'Read [the PR](https://github.com/example/repo/pull/1). ![diagram](https://example.com/image.png) <script>unsafe()</script> [unsafe](javascript:alert(1))',
+      body: 'Read [the PR](https://github.com/example/repo/pull/1). ![diagram](https://example.com/image.png) <script>unsafe()</script> [unsafe](javascript:alert(1))\n\n<h3>HTML update</h3><p><strong>Styled news</strong></p>',
     });
     renderWithProviders(<NewsFeedPage />);
     const link = await screen.findByRole('link', { name: 'the PR' });
@@ -435,6 +435,12 @@ describe('NewsFeedPage', () => {
       'https://github.com/example/repo/pull/1',
     );
     expect(cards()).toHaveLength(20);
+    expect(
+      screen.getByRole('heading', { name: 'HTML update', level: 3 }),
+    ).toBeVisible();
+    expect(
+      cards().at(-1)!.querySelector('.message-content strong'),
+    ).toHaveTextContent('Styled news');
     expect(cards().at(-1)!.querySelector('time')).toHaveTextContent('2026');
     expect(cards().at(-1)!.querySelector('time')).toHaveAttribute(
       'datetime',
@@ -444,10 +450,9 @@ describe('NewsFeedPage', () => {
     expect(screen.getByText('Hand off to: claude')).toBeInTheDocument();
     expect(pane().querySelector('img')).toBeNull();
     expect(pane().querySelector('script')).toBeNull();
-    expect(screen.getByText('unsafe').closest('a')).not.toHaveAttribute(
-      'href',
-      'javascript:alert(1)',
-    );
+    expect(
+      screen.queryByRole('link', { name: 'unsafe' }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText('Update 40')).not.toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /Close|New Room/ }),

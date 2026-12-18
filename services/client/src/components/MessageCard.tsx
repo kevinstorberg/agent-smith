@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { MessageContent } from './MessageContent';
 
 interface MessageCardProps {
   author: string;
@@ -41,7 +42,9 @@ export function MessageCard({
         )}
       </div>
       {metadata}
-      <div className="chat-message-body">{children ?? body}</div>
+      <div className="chat-message-body">
+        {children ?? <MessageContent body={body} />}
+      </div>
     </article>
   );
 }

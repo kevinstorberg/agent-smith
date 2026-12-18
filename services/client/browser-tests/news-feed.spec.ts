@@ -2,6 +2,11 @@ import type { Locator, Page } from '@playwright/test';
 import type { NewsFeedInput, NewsFeedPage, NewsFeedUpdate } from '../src/api';
 import { test, expect, type APIRequest } from './fixtures';
 import {
+  expectMessageMarkup,
+  historicalMessage,
+  messageMarkup,
+} from './messageMarkupFixture';
+import {
   expectControlReachable,
   expectControlsUnclipped,
   expectDocumentContained,
@@ -87,6 +92,29 @@ async function poll(page: Page) {
 test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-08T16:00:00Z') });
   await page.clock.pauseAt(new Date('2026-12-08T16:00:01Z'));
+});
+
+test('News Feed formats Markdown and HTML within a full page of messages', async ({
+  page,
+  fixtureAPI,
+}) => {
+  const rows = updates(20).map((row) => ({
+    ...row,
+    body: row.id === 20 ? messageMarkup : historicalMessage(row.id),
+  }));
+  fixtureAPI.get(endpoint, ({ url }: APIRequest) => feedPage(rows, url));
+  await page.goto('/news-feed');
+  const card = region(page).locator('article').last();
+  await expect(region(page).locator('article')).toHaveCount(20);
+  await expectMessageMarkup(page, card);
+  if (page.viewportSize()!.width === 1440) {
+    await card
+      .getByRole('heading', { name: 'Solution', level: 2 })
+      .scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: test.info().outputPath('news-feed-formatted-message.png'),
+    });
+  }
 });
 
 test('Project filtering reaches older posts, numbered pages and totals without changing a draft', async ({

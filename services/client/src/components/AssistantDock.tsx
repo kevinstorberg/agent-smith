@@ -1,7 +1,5 @@
 import { request as requestJSON } from '../api';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import {
   ActionReceiptCard,
   type AssistantAction as Action,
@@ -634,30 +632,7 @@ export function AssistantDock() {
                         message.type === 'human' ? 'You' : 'Agent Smith'
                       }
                       body={message.data.content}
-                    >
-                      {message.type === 'ai' ? (
-                        <div className="assistant-answer markdown-content">
-                          <ReactMarkdown
-                            remarkPlugins={[remarkGfm]}
-                            skipHtml
-                            components={{
-                              img: ({ alt }) => <span>{alt || 'Image'}</span>,
-                              a: ({ children, ...props }) => (
-                                <a
-                                  {...props}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                >
-                                  {children}
-                                </a>
-                              ),
-                            }}
-                          >
-                            {message.data.content}
-                          </ReactMarkdown>
-                        </div>
-                      ) : undefined}
-                    </MessageCard>
+                    />
                   )}
                 {actionsFor(message).map(renderAction)}
               </Fragment>
