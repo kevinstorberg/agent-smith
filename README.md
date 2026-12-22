@@ -17,13 +17,19 @@ The Dashboard's **Costs** tab shows current-month AWS charges and forward Pineco
 ./run.sh
 ```
 
-Requires Python 3.13, Node 22.12 or newer, Git, `lsof`, and `ps`. `./setup.sh` installs into `.venv`
-and `services/client/node_modules`. Each normal launch satisfies the current Python
+Requires Python 3.13, Node 22.12 or newer, Git, `lsof`, and `ps`. `./setup.sh` installs application dependencies into `.venv`,
+evaluation dependencies into `.venv-evals`, and frontend dependencies into
+`services/client/node_modules`. Each normal launch satisfies the current Python
 requirements before migrations or server startup, so pulling new dependencies does
 not require a manual install. Already satisfied packages are retained without upgrades;
 `./setup.sh --refresh` explicitly requests upgrades. This does not prune extra packages.
 Installation or dependency conflicts stop startup visibly. Initial setup still creates
-the Python environment and foundational startup dependencies.
+the Python environments and foundational startup dependencies.
+DeepEval and the embedding stack require incompatible Click versions, so they run in
+separate environments. On existing installations, run `./setup.sh` once: it verifies
+the evaluation environment before removing legacy DeepEval from the application
+environment and installing patched Transformers. Startup detects unmigrated installs
+and asks for setup before changing application dependencies.
 `./run.sh` starts production from a clean `main` checkout: it activates the virtual
 environment, validates configuration and tools, fetches `origin/main`, and verifies
 that the checkout can fast-forward before stopping anything. It then stops this
@@ -1250,7 +1256,8 @@ perpetual agent sessions, scheduled inference, or automatic mention responses.
 ./audit.sh
 ```
 
-Runs backend tests (pytest) and frontend tests (Vitest). Pytest flags are forwarded:
+Runs application tests, isolated evaluation regression tests, and frontend tests (Vitest).
+Use `--backend-only` or `--evals-only` to select one Python suite. Pytest flags are forwarded:
 `./audit.sh -x` stops on first failure, `./audit.sh -k test_plans` filters by name.
 Default pytest tests and audits deny paid model inference, remove inherited paid credentials
 and tracing, and propagate that mode to child processes. Scripted models/fake agents verify
@@ -1266,12 +1273,13 @@ this same native backend audit command; no container runtime is required.
 
 ### GitHub checks
 
-The Tests workflow reports Python lint, backend tests, frontend lint, frontend
+The Tests workflow reports Python lint, backend tests, evaluation tests, frontend lint, frontend
 typechecking, frontend build, frontend unit tests, and browser regressions
 separately. Matrix failures leave the other checks running. Typechecking includes
 both application and browser-test sources.
 
-CI uses `./audit.sh --backend-only --skip-lint` after assigning Ruff its own check;
+CI runs `./audit.sh --backend-only --skip-lint` and `./audit.sh --evals-only --skip-lint`
+in separate dependency environments after assigning Ruff its own check;
 the ordinary local audit still runs Ruff by default. Checks run on pull requests,
 pushes to main, and manual dispatch. They use standard public-repository runners
 and skip if the repository becomes private. The workflow does not upload
@@ -1295,16 +1303,15 @@ documentation](https://docs.github.com/en/billing/concepts/product-billing/githu
 
 Python tooling has its own environment because application and formatter-tool
 dependencies require different `packaging` versions. The auditor checks each
-installed application/tool package from a `pip list` inventory without resolving
+installed application/evaluation/tool package from a `pip list` inventory without resolving
 another dependency tree. Missing/skipped packages, incompatible installs, and
 known Python advisories fail the check. Independent jobs resolve their own fresh
-environments from the declared requirements.
+environments from the declared requirements. Shared dependencies live in
+`requirements-common.txt`; application and evaluation manifests include that file.
+Changes to included manifests invalidate the startup dependency fingerprint.
 
 The npm check includes development dependencies and fails on high/critical
-advisories; lower severities remain visible. Compatible lockfile updates remove
-the initial high-severity findings. Seven moderate findings in the TypeScript
-lint dependency chain remain visible because npm proposes an incompatible
-downgrade to remove them.
+advisories; lower severities remain visible. Compatible lockfile updates remove the known findings.
 
 Gitleaks scans full Git history with completely redacted findings. The four
 ignored fingerprints are exact, verified synthetic test literals; test
@@ -1353,7 +1360,9 @@ blocks paid model/AWS requests, and never reads `.env` or legacy override files.
 ## Evals
 
 LLM-as-judge evaluation using DeepEval's G-Eval metric. Suites are defined in Postgres
-and picked up automatically at test time.
+and picked up automatically at test time. The command uses `.venv-evals/bin/python`
+(or `AGENT_SMITH_EVAL_PYTHON`), independently of `AGENT_SMITH_PYTHON` for the application.
+Run `./setup.sh` to prepare both environments.
 
 ```sh
 ./evals.sh                        # run all enabled suites

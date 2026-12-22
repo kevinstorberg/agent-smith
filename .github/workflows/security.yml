@@ -34,14 +34,21 @@ jobs:
           python -m venv "$RUNNER_TEMP/ci-app"
           "$RUNNER_TEMP/ci-app/bin/python" -m pip install -r requirements.txt
           echo "python=$RUNNER_TEMP/ci-app/bin/python" >> "$GITHUB_OUTPUT"
+      - name: Install isolated evaluation dependencies
+        id: evals
+        run: |
+          python -m venv "$RUNNER_TEMP/ci-evals"
+          "$RUNNER_TEMP/ci-evals/bin/python" -m pip install -r requirements-evals.txt
+          echo "python=$RUNNER_TEMP/ci-evals/bin/python" >> "$GITHUB_OUTPUT"
       - name: Install isolated audit tools
         id: tools
         uses: ./.github/actions/setup-python-tools
-      - name: Audit complete installed application and tool inventories
+      - name: Audit complete installed application, evaluation, and tool inventories
         env:
           APP_PYTHON: ${{ steps.app.outputs.python }}
+          EVAL_PYTHON: ${{ steps.evals.outputs.python }}
           TOOLS_PYTHON: ${{ steps.tools.outputs.python }}
-        run: '"$TOOLS_PYTHON" scripts/ci_python.py audit --python "$APP_PYTHON" --tools-python "$TOOLS_PYTHON"'
+        run: '"$TOOLS_PYTHON" scripts/ci_python.py audit --python "$APP_PYTHON" --eval-python "$EVAL_PYTHON" --tools-python "$TOOLS_PYTHON"'
 
   npm-dependencies:
     name: Frontend dependency security

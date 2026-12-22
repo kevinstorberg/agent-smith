@@ -154,18 +154,6 @@ def test_direct_evaluator_agent_is_denied_before_context_or_sdk_use(monkeypatch,
         runner.run_agent(model, "synthetic canary")
 
 
-def test_direct_judge_is_denied_before_metric_construction(monkeypatch):
-    from evals.shared import judge
-
-    monkeypatch.setattr(
-        judge, "GEval", lambda **kwargs: pytest.fail("Judge constructed a live metric")
-    )
-    with pytest.raises(PaidModelCallBlocked):
-        judge.evaluate(
-            "synthetic", "synthetic", judge_prompt="synthetic", rule_content="synthetic"
-        )
-
-
 def test_eval_cli_is_denied_before_selecting_an_environment_or_launching_pytest(
     monkeypatch, capsys
 ):
@@ -181,14 +169,16 @@ def test_eval_cli_is_denied_before_selecting_an_environment_or_launching_pytest(
 
 @pytest.mark.parametrize("skip_lint", [False, True])
 @pytest.mark.parametrize("pytest_fails", [False, True])
+@pytest.mark.parametrize("evaluation_suite", [False, True])
 def test_audit_forces_automated_mode_and_sanitizes_its_pytest_environment(
-    tmp_path, monkeypatch, skip_lint, pytest_fails
+    tmp_path, monkeypatch, skip_lint, pytest_fails, evaluation_suite
 ):
     (tmp_path / ".env.test").write_text(
         "OPENAI_API_KEY=fake-file\nLANGSMITH_TRACING=true\n"
     )
     monkeypatch.setattr(manage, "ROOT", tmp_path)
     monkeypatch.setattr(manage, "python_executable", lambda: sys.executable)
+    monkeypatch.setattr(manage, "evaluation_python_executable", lambda: sys.executable)
     monkeypatch.setenv(LIVE_EVALS_ENV, "1")
     monkeypatch.setenv("PERSONA_MODEL_SERVER_API_KEY", "fake-inherited")
     captured = []
@@ -229,11 +219,19 @@ def test_audit_forces_automated_mode_and_sanitizes_its_pytest_environment(
     )
     with expected:
         manage.audit(
-            type("Args", (), {"backend_only": True, "skip_lint": skip_lint})(),
+            type(
+                "Args",
+                (),
+                {
+                    "backend_only": not evaluation_suite,
+                    "evals_only": evaluation_suite,
+                    "skip_lint": skip_lint,
+                },
+            )(),
             ["-k", "synthetic"],
         )
     command, options = next(item for item in captured if "pytest" in item[0])
-    assert "tests/" in command
+    assert ("tests/evaluation/" if evaluation_suite else "tests/") in command
     assert command[-2:] == ["-k", "synthetic"]
     assert [item[0] for item in captured if "ruff" in item[0]] == (
         [] if skip_lint else [[sys.executable, "-m", "ruff", "check", "."]]
@@ -399,39 +397,3 @@ def test_shell_wrapped_agent_is_blocked_before_process_creation(tmp_path):
             ["/bin/sh", "-c", f"touch '{marker}'; codex exec 'never send'"], check=True
         )
     assert not marker.exists()
-
-
-def test_deepeval_cannot_reload_device_dotenv_or_start_telemetry(tmp_path):
-    (tmp_path / ".env").write_text("UNEXPECTED_DEVICE_CREDENTIAL=synthetic-canary\n")
-    code = """
-import json, os, socket
-assert os.environ['DEEPEVAL_DISABLE_DOTENV'] == '1'
-def reject_network(*args, **kwargs):
-    raise AssertionError('SDK attempted external network access during test setup')
-socket.getaddrinfo = reject_network
-socket.socket.connect = reject_network
-import deepeval
-from deepeval.telemetry.client import NoopBackend, get_backend, telemetry_opt_out
-assert 'UNEXPECTED_DEVICE_CREDENTIAL' not in os.environ
-assert telemetry_opt_out()
-assert isinstance(get_backend(), NoopBackend)
-print(json.dumps({'device_dotenv_loaded': False, 'telemetry': 'disabled'}))
-"""
-    env = {**os.environ, "PYTHONPATH": str(ROOT)}
-    result = subprocess.run(
-        [sys.executable, "-c", code],
-        cwd=tmp_path,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == {
-        "device_dotenv_loaded": False,
-        "telemetry": "disabled",
-    }
-
-
-def test_deepeval_pytest_plugin_is_opt_in(pytestconfig):
-    assert pytestconfig.pluginmanager.is_blocked("deepeval")

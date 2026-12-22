@@ -57,14 +57,22 @@ MODES = {
 }
 
 
-def python_executable() -> str:
-    configured = os.environ.get("AGENT_SMITH_PYTHON", str(ROOT / ".venv/bin/python"))
+def _python_executable(setting: str, directory: str) -> str:
+    configured = os.environ.get(setting, str(ROOT / directory / "bin/python"))
     executable = Path(shutil.which(configured) or configured)
     if not executable.is_file():
         raise RuntimeError(
             "Python environment is missing. Run ./setup.sh once before launching."
         )
     return str(executable)
+
+
+def python_executable() -> str:
+    return _python_executable("AGENT_SMITH_PYTHON", ".venv")
+
+
+def evaluation_python_executable() -> str:
+    return _python_executable("AGENT_SMITH_EVAL_PYTHON", ".venv-evals")
 
 
 def selected_environment(mode: str) -> dict[str, str]:
@@ -448,10 +456,7 @@ def launch_prepared_application(
             record.unlink(missing_ok=True)
 
 
-def audit(args: argparse.Namespace, extra: list[str]) -> None:
-    python = python_executable()
-    if not args.skip_lint:
-        checked([python, "-m", "ruff", "check", "."])
+def audit_python_suite(python: str, target: str, extra: list[str]) -> None:
     with temporary_postgres() as url:
         env = environment(
             ROOT, "test", inherited={**os.environ, AUTOMATED_TESTS_ENV: "1"}
@@ -488,8 +493,20 @@ def audit(args: argparse.Namespace, extra: list[str]) -> None:
             env["HF_TOKEN_PATH"] = str(resources / "huggingface/token")
             env["AWS_EC2_METADATA_DISABLED"] = "true"
             env["MEMORY_BACKEND"] = "lancedb"
-            checked([python, "-m", "pytest", "tests/", "-v", *extra], env=env)
+            checked([python, "-m", "pytest", target, "-v", *extra], env=env)
+
+
+def audit(args: argparse.Namespace, extra: list[str]) -> None:
+    suites = []
+    if not args.evals_only:
+        suites.append((python_executable(), "tests/"))
     if not args.backend_only:
+        suites.append((evaluation_python_executable(), "tests/evaluation/"))
+    if not args.skip_lint:
+        checked([suites[0][0], "-m", "ruff", "check", "."])
+    for python, target in suites:
+        audit_python_suite(python, target, extra)
+    if not args.backend_only and not args.evals_only:
         with instance_lock(ROOT, "production"):
             npm = install_frontend()
             for task in ("lint", "test", "build"):
@@ -535,7 +552,9 @@ def main() -> int:
     run.add_argument("--startup-revision", help=argparse.SUPPRESS)
     run.add_argument("--startup-lock-fd", type=int, help=argparse.SUPPRESS)
     audit_parser = commands.add_parser("audit")
-    audit_parser.add_argument("--backend-only", action="store_true")
+    audit_scope = audit_parser.add_mutually_exclusive_group()
+    audit_scope.add_argument("--backend-only", action="store_true")
+    audit_scope.add_argument("--evals-only", action="store_true")
     audit_parser.add_argument(
         "--skip-lint",
         action="store_true",
@@ -575,9 +594,13 @@ def main() -> int:
             env = selected_environment(args.env)
             if args.command == "evals":
                 env["AGENT_SMITH_EVAL_RUN"] = "1"
+                python = evaluation_python_executable()
+                env["PATH"] = (
+                    str(Path(python).parent) + os.pathsep + env.get("PATH", "")
+                )
                 checked(
                     [
-                        python_executable(),
+                        python,
                         "-m",
                         "pytest",
                         "-p",

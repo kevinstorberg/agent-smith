@@ -29,9 +29,13 @@ jobs:
             check: tests
           - name: Database health
             check: health
+          - name: Evaluation tests
+            check: evals
+            requirements: requirements-evals.txt
 
     env:
       AGENT_SMITH_PYTHON: python
+      AGENT_SMITH_EVAL_PYTHON: python
       POSTGRES_BIN: /usr/lib/postgresql/17/bin
 
     steps:
@@ -44,10 +48,12 @@ jobs:
           python-version: "3.13"
 
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+        env:
+          REQUIREMENTS_FILE: ${{ matrix.requirements || 'requirements.txt' }}
+        run: python -m pip install -r "$REQUIREMENTS_FILE"
 
       - name: Install native PostgreSQL and pgvector
-        if: matrix.check == 'tests' || matrix.check == 'health'
+        if: matrix.check == 'tests' || matrix.check == 'health' || matrix.check == 'evals'
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql-common
@@ -63,6 +69,10 @@ jobs:
       - name: Run backend tests in a temporary native cluster
         if: matrix.check == 'tests'
         run: ./audit.sh --backend-only --skip-lint
+
+      - name: Run evaluation tests in a temporary native cluster
+        if: matrix.check == 'evals'
+        run: ./audit.sh --evals-only --skip-lint
 
       - name: Check database health in a temporary native cluster
         if: matrix.check == 'health'

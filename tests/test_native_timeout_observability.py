@@ -8,7 +8,7 @@ from services.graphs import model_factory
 from services.graphs.model_config import load_model_config
 from services.meetings.types import MeetingProviderError
 from services.observability import billable_operation, current_trigger
-from tests.test_eval_call_observability import scripted_runner as scripted_runner
+from tests.evaluation_helpers import scripted_runner as scripted_runner
 from tests.test_graph_model_factory import model_env as model_env
 from tests.test_granola_observability import provider_for
 

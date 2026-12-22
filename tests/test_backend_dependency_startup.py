@@ -139,9 +139,7 @@ def test_control_commands_do_not_synchronize_dependencies(monkeypatch, control):
 @pytest.mark.parametrize("refresh", [False, True])
 def test_setup_reuses_shared_backend_synchronizer(tmp_path, monkeypatch, refresh):
     python = tmp_path / ".venv/bin/python"
-    python.parent.mkdir(parents=True)
-    python.write_text("temporary interpreter marker")
-    (tmp_path / "requirements.txt").write_text("boto3[crt]>=1.41,<2\n")
+    evaluations = tmp_path / ".venv-evals/bin/python"
     calls = []
     monkeypatch.setattr(setup, "ROOT", tmp_path)
     monkeypatch.setattr(
@@ -149,10 +147,7 @@ def test_setup_reuses_shared_backend_synchronizer(tmp_path, monkeypatch, refresh
     )
     monkeypatch.setattr(setup, "instance_lock", lambda *args: nullcontext())
     monkeypatch.setattr(
-        setup.subprocess, "check_output", lambda *args, **kwargs: "3.13\n"
-    )
-    monkeypatch.setattr(
-        setup.subprocess, "run", lambda *args, **kwargs: calls.append("legacy pip")
+        setup, "prepare_environment", lambda name: str(tmp_path / name / "bin/python")
     )
     monkeypatch.setattr(
         setup, "install_frontend", lambda **kwargs: calls.append("frontend")
@@ -160,10 +155,16 @@ def test_setup_reuses_shared_backend_synchronizer(tmp_path, monkeypatch, refresh
     monkeypatch.setattr(
         setup,
         "ensure_backend_dependencies",
-        lambda root, selected, *, upgrade=False: calls.append(
-            (root, selected, upgrade)
-        ),
+        lambda root, selected, **options: calls.append((root, selected, options)),
         raising=False,
     )
     setup.main()
-    assert calls == [(tmp_path, str(python), refresh), "frontend"]
+    assert calls == [
+        (
+            tmp_path,
+            str(evaluations),
+            {"upgrade": refresh, "manifest": "requirements-evals.txt"},
+        ),
+        (tmp_path, str(python), {"upgrade": refresh, "migrate_legacy": True}),
+        "frontend",
+    ]

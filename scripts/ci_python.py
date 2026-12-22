@@ -14,6 +14,10 @@ if TYPE_CHECKING:
     from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from scripts.shared.requirements import requirements_snapshot
+
 COMMAND_TIMEOUT = 30
 INSTALL_TIMEOUT = 600
 AUDIT_TIMEOUT = 300
@@ -53,11 +57,15 @@ def interpreter(path: str | Path) -> Path:
 
 
 def ruff_requirement(requirements: Path) -> str:
-    candidates = []
-    for raw in requirements.read_text().splitlines():
-        line = raw.partition("#")[0].strip()
-        if re.match(r"ruff(?:[^A-Za-z0-9_.-]|$)", line, re.IGNORECASE):
-            candidates.append(line)
+    try:
+        snapshot = requirements_snapshot(requirements)
+    except ValueError as error:
+        raise CIAuditError(f"Invalid requirements: {error}") from error
+    candidates = [
+        line
+        for line in snapshot.requirements
+        if re.match(r"ruff(?:[^A-Za-z0-9_.-]|$)", line, re.IGNORECASE)
+    ]
     if (
         len(candidates) != 1
         or re.fullmatch(r"ruff==[0-9]+\.[0-9]+\.[0-9]+", candidates[0]) is None
@@ -206,11 +214,29 @@ def audit_environment(python: Path, tools_python: Path, *, label: str) -> int:
     return len(inventory)
 
 
-def audit(python: Path, tools_python: Path) -> None:
+def environment_identity(python: Path) -> Path:
+    prefix = run([str(python), "-c", "import sys; print(sys.prefix)"]).stdout.strip()
+    if not prefix or not Path(prefix).is_absolute():
+        raise CIAuditError(
+            f"Python interpreter returned an invalid environment: {python}"
+        )
+    return Path(prefix).resolve()
+
+
+def audit(python: Path, tools_python: Path, *, eval_python: Path | None = None) -> None:
     python, tools_python = interpreter(python), interpreter(tools_python)
-    audit_environment(python, tools_python, label="Application")
-    if python != tools_python:
-        audit_environment(tools_python, tools_python, label="CI tools")
+    environments = [("Application", python)]
+    if eval_python is not None:
+        eval_python = interpreter(eval_python)
+        if environment_identity(python) == environment_identity(eval_python):
+            raise CIAuditError(
+                "Application and evaluation environments must be separate"
+            )
+        environments.append(("Evaluations", eval_python))
+    if tools_python not in {python, eval_python}:
+        environments.append(("CI tools", tools_python))
+    for label, selected in environments:
+        audit_environment(selected, tools_python, label=label)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -223,12 +249,13 @@ def main(argv: list[str] | None = None) -> int:
     check = commands.add_parser("audit")
     check.add_argument("--python", type=Path, required=True)
     check.add_argument("--tools-python", type=Path, required=True)
+    check.add_argument("--eval-python", type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == "setup-tools":
             print(f"CI tools interpreter: {setup_tools(args.directory)}")
         else:
-            audit(args.python, args.tools_python)
+            audit(args.python, args.tools_python, eval_python=args.eval_python)
     except subprocess.CalledProcessError as error:
         print(error.stdout or "", file=sys.stderr, end="")
         print(error.stderr or "", file=sys.stderr, end="")
