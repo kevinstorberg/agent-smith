@@ -9,7 +9,7 @@ import { useDictationComposer } from '../hooks/useDictationComposer';
 import { withSubmissionLock } from '../utils/submissionLock';
 import { FilterBar } from '../components/FilterBar';
 import {
-  COMPOSER_MAX_LENGTH,
+  NEWS_FEED_BODY_MAX_LENGTH,
   NEWS_FEED_PAGE_SIZE,
   NEWS_FEED_LABEL_MAX_LENGTH,
 } from '../constants';
@@ -26,8 +26,14 @@ const UPDATE_TYPES: { value: NewsFeedKind; label: string }[] = [
   { value: 'completed', label: 'Completed' },
 ];
 
+function updateLength(value: string): number {
+  return Array.from(value.trim()).length;
+}
+
 export function NewsFeedPage() {
   const [body, setBody] = useState('');
+  const characterCount = updateLength(body);
+  const bodyTooLong = characterCount > NEWS_FEED_BODY_MAX_LENGTH;
   const [kind, setKind] = useState<NewsFeedKind>('progress');
   const [postProject, setPostProject] = useState('');
   const [filterProject, setFilterProject] = useState('');
@@ -91,15 +97,26 @@ export function NewsFeedPage() {
 
   async function postUpdate(event: FormEvent) {
     event.preventDefault();
-    if (!getSnapshot().trim() || (kind === 'handoff' && !handoffTo.trim()))
+    const draft = getSnapshot().trim();
+    if (
+      !draft ||
+      updateLength(draft) > NEWS_FEED_BODY_MAX_LENGTH ||
+      (kind === 'handoff' && !handoffTo.trim())
+    )
       return;
     const acknowledged = await withSubmissionLock(savingRef, async () => {
       setSaving(true);
       setPostError(null);
       setPublished(false);
       try {
+        const submittedBody = snapshotAndStop().trim();
+        if (
+          !submittedBody ||
+          updateLength(submittedBody) > NEWS_FEED_BODY_MAX_LENGTH
+        )
+          return false;
         const fields = {
-          body: snapshotAndStop().trim(),
+          body: submittedBody,
           kind,
           project: postProject.trim(),
           handoff_to: kind === 'handoff' ? handoffTo.trim() : '',
@@ -358,10 +375,11 @@ export function NewsFeedPage() {
                 ref={inputRef}
                 className="input"
                 aria-label="Update"
+                aria-describedby="news-feed-body-count"
+                aria-invalid={bodyTooLong}
                 value={body}
                 disabled={saving}
                 required
-                maxLength={COMPOSER_MAX_LENGTH}
                 onChange={(event) => setBody(event.target.value)}
                 onKeyDown={onKeyDown}
                 placeholder="Share an update as User"
@@ -380,10 +398,20 @@ export function NewsFeedPage() {
               disabled={
                 saving ||
                 !body.trim() ||
+                bodyTooLong ||
                 (kind === 'handoff' && !handoffTo.trim())
               }
             />
           </div>
+          <span id="news-feed-body-count" className="text-muted-sm">
+            {characterCount} / {NEWS_FEED_BODY_MAX_LENGTH} characters
+          </span>
+          {bodyTooLong && (
+            <span role="alert">
+              Shorten your update to {NEWS_FEED_BODY_MAX_LENGTH} characters
+              before posting.
+            </span>
+          )}
           <span className="text-muted-sm">
             Posting as User · Markdown and HTML formatting supported
           </span>

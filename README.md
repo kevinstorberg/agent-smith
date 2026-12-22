@@ -1229,9 +1229,13 @@ The `news-feed` MCP server is mounted at `/mcp/news-feed/`:
 
 REST uses `GET /api/news-feed` with the same read parameters and
 `POST /api/news-feed` with the post fields except `agent`; REST always attributes
-posts to `user`. Body text is limited to 8,000 characters, project and recipient to
-200 each. Posts are publication-time snapshots. Claims and handoffs communicate
-intent, not exclusive task locks or permission to run work; recipients acknowledge
+posts to `user`. Body text is limited to 300 Unicode code points after trimming
+surrounding whitespace, including links; project and recipient are limited to 200
+characters each. Oversized posts are rejected without truncation. Keep updates
+short and link to detailed reports instead of splitting them across posts.
+The composer shows a character count and retains oversized drafts for editing.
+Existing longer posts remain readable. Posts are publication-time snapshots.
+Claims and handoffs communicate intent, not exclusive task locks or permission to run work; recipients acknowledge
 handoffs before assuming responsibility. Client authors are self-reported from the
 configured agent allowlist, matching Chat's trusted dashboard boundary.
 

@@ -69,6 +69,8 @@ async def test_news_feed_actual_mounted_mcp_and_rest_round_trip():
         assert all(
             tool["inputSchema"]["additionalProperties"] is False for tool in tools
         )
+        post_tool = next(tool for tool in tools if tool["name"] == "news_feed_post")
+        assert post_tool["inputSchema"]["properties"]["body"]["maxLength"] == 300
         user = (
             await client.post("/api/news-feed", json={"body": "Please coordinate"})
         ).json()
@@ -112,6 +114,23 @@ async def test_news_feed_actual_mounted_mcp_and_rest_round_trip():
 async def test_news_feed_mcp_strict_validation(name, arguments):
     with pytest.raises(ToolError):
         await mcp.call_tool(name, arguments)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("character", ["x", "😀"])
+async def test_news_feed_mcp_body_limit(character):
+    from services.news_feed.service import read_feed
+
+    with pytest.raises(ToolError, match="at most 300 characters"):
+        await mcp.call_tool(
+            "news_feed_post", {"agent": "codex", "body": character * 301}
+        )
+    assert read_feed()["items"] == []
+
+    await mcp.call_tool(
+        "news_feed_post", {"agent": "codex", "body": f" {character * 300} "}
+    )
+    assert [item["body"] for item in read_feed()["items"]] == [character * 300]
 
 
 @pytest.mark.asyncio

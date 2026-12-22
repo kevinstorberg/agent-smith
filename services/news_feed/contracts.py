@@ -16,7 +16,7 @@ from pydantic import (
 from scripts.shared.agents import POSTING_AGENTS
 from services.feed_pagination import FEED_PAGE_SIZE
 
-MAX_BODY_LENGTH = 8_000
+MAX_BODY_LENGTH = 300
 MAX_LABEL_LENGTH = 200
 Kind = Literal["progress", "discovery", "claim", "handoff", "completed"]
 
@@ -74,7 +74,13 @@ class ReadFeedPage(ReadFeed):
 
 
 class PostUpdate(Contract):
-    body: Body
+    body: Body = Field(
+        description=(
+            f"A concise update of at most {MAX_BODY_LENGTH} characters after trimming "
+            "surrounding whitespace. Summarize the outcome and link to details; "
+            "do not split a long report across multiple posts."
+        )
+    )
     kind: Kind = "progress"
     project: Label = ""
     handoff_to: Label = ""

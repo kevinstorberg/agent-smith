@@ -5,6 +5,7 @@ export const POLL_INTERVAL_MS = 15_000;
 export const COMPOSER_MAX_LENGTH = 8_000;
 export const FEED_PAGE_SIZE = 20;
 export const NEWS_FEED_PAGE_SIZE = FEED_PAGE_SIZE;
+export const NEWS_FEED_BODY_MAX_LENGTH = 300;
 export const NEWS_FEED_LABEL_MAX_LENGTH = 200;
 export const PAGE_LIMITS = [10, 25, 50] as const;
 export type PageLimit = (typeof PAGE_LIMITS)[number];
