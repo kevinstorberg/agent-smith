@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 
-from evals.shared.judge import _rule_to_steps
+from services.rubric import rule_to_eval_steps as _rule_to_steps
 
 REPO_ROOT = Path(__file__).parent.parent
 RULES_DIR = REPO_ROOT / "harness" / "rules" / "shared"
@@ -12,7 +12,10 @@ EXCLUDE_RULES = {"memory"}
 
 def test_exclude_rules_filters_memory():
     from services.api.models.rule import collect_rules_from_db
-    rule_names = [name for name, _ in collect_rules_from_db("claude") if name not in EXCLUDE_RULES]
+
+    rule_names = [
+        name for name, _ in collect_rules_from_db("claude") if name not in EXCLUDE_RULES
+    ]
     assert "memory" not in rule_names
     assert len(rule_names) > 0
 
@@ -54,6 +57,7 @@ def test_save_result_inserts_into_db():
     test_results = [{"rule": "test_rule", "score": 0.95, "reason": "test"}]
 
     from evals.shared.db import save_result
+
     run_id = save_result(
         timestamp=ts,
         eval_type="test",
@@ -92,6 +96,7 @@ def test_save_result_with_suite_and_scenario_ids():
     scenario = scenarios[0]
 
     from evals.shared.db import save_result
+
     ts = datetime(2099, 2, 1, tzinfo=timezone.utc)
     run_id = save_result(
         timestamp=ts,
@@ -123,12 +128,15 @@ def test_save_result_with_suite_and_scenario_ids():
 
 def test_resolve_items_harness():
     from services.api.models.evals import resolve_items
-    items = resolve_items({
-        "source": "harness",
-        "harness_type": "rule",
-        "agent": "claude",
-        "exclude": ["memory"],
-    })
+
+    items = resolve_items(
+        {
+            "source": "harness",
+            "harness_type": "rule",
+            "agent": "claude",
+            "exclude": ["memory"],
+        }
+    )
     assert len(items) > 0
     names = [n for n, _ in items]
     assert "memory" not in names
@@ -136,5 +144,8 @@ def test_resolve_items_harness():
 
 def test_resolve_extra_context_harness_is_none():
     from services.api.models.evals import resolve_extra_context
-    ctx = resolve_extra_context({"source": "harness", "harness_type": "rule", "agent": "claude"})
+
+    ctx = resolve_extra_context(
+        {"source": "harness", "harness_type": "rule", "agent": "claude"}
+    )
     assert ctx is None

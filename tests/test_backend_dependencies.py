@@ -11,6 +11,7 @@ import pytest
 
 from scripts.shared import backend_dependencies as dependencies
 from scripts.shared.atomic_json import exclusive_file_lock
+from scripts.shared.requirements import requirements_snapshot
 
 
 @pytest.fixture
@@ -37,17 +38,28 @@ def installation(tmp_path, monkeypatch):
         failure=None,
         drift=None,
         malformed=False,
+        legacy=None,
     )
 
     def run(command, **kwargs):
         state.calls.append((command, kwargs))
-        if "-c" in command:
+        if command[-1] == dependencies._DEEPEVAL:
+            return SimpleNamespace(returncode=0, stdout=json.dumps(state.legacy))
+        if command[-1] == dependencies._IDENTITY:
             return SimpleNamespace(returncode=0, stdout=json.dumps(state.identity))
-        operation = "install" if "install" in command else "check"
+        if "-c" in command:
+            if state.failure == "smoke":
+                raise subprocess.CalledProcessError(1, command)
+            return SimpleNamespace(returncode=0, stdout="")
+        operation = next(
+            name for name in ("install", "uninstall", "check") if name in command
+        )
         if state.failure == operation:
             raise subprocess.CalledProcessError(1, command)
         if state.failure == operation + " timeout":
             raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+        if operation == "uninstall":
+            state.legacy = None
         if operation == "install":
             report = Path(command[command.index("--report") + 1])
             report.write_text(
@@ -62,6 +74,10 @@ def installation(tmp_path, monkeypatch):
             (prefix / "package-marker").write_text("satisfied")
             if state.drift == "requirements":
                 requirements.write_text("changed-during-install\n")
+            elif state.drift == "included":
+                (root / "requirements-common.txt").write_text(
+                    "changed-during-install\n"
+                )
             elif state.drift == "interpreter":
                 state.identity["version"] = [3, 13, 16]
         return SimpleNamespace(returncode=0, stdout="No broken requirements found.\n")
@@ -86,7 +102,7 @@ def test_installs_complete_manifest_and_atomically_records_verified_success(
     receipt = json.loads((prefix / ".agent-smith-requirements-hash").read_text())
     assert (
         receipt["requirements_sha256"]
-        == hashlib.sha256((root / "requirements.txt").read_bytes()).hexdigest()
+        == requirements_snapshot(root / "requirements.txt").fingerprint
     )
     assert receipt["python"] == state.identity
 
@@ -112,7 +128,7 @@ def test_legacy_hash_never_skips_actual_package_validation(installation):
     )
     assert dependencies.ensure_backend_dependencies(root, str(python)) is True
     assert sum("install" in c for c, _ in state.calls) == 1
-    assert json.loads(receipt.read_text())["version"] == 1
+    assert json.loads(receipt.read_text())["version"] == 2
 
 
 @pytest.mark.parametrize("upgrade", [False, True])
@@ -208,3 +224,85 @@ def test_malformed_install_report_never_stamps_success(installation):
     with pytest.raises(RuntimeError, match="report"):
         dependencies.ensure_backend_dependencies(root, str(python))
     assert not (prefix / ".agent-smith-requirements-hash").exists()
+
+
+def test_included_requirement_drift_never_stamps_success(installation):
+    root, python, prefix, state = installation
+    (root / "requirements.txt").write_text("-r requirements-common.txt\n")
+    (root / "requirements-common.txt").write_text("example==1\n")
+    state.drift = "included"
+    with pytest.raises(RuntimeError, match="inputs changed"):
+        dependencies.ensure_backend_dependencies(root, str(python))
+    assert not (prefix / ".agent-smith-requirements-hash").exists()
+
+
+def test_application_rejects_legacy_deepeval_before_any_package_changes(installation):
+    root, python, prefix, state = installation
+    state.legacy = str(prefix / "lib/site-packages")
+    with pytest.raises(RuntimeError, match=r"run ./setup.sh"):
+        dependencies.ensure_backend_dependencies(root, str(python))
+    assert not any(
+        "install" in command or "uninstall" in command for command, _ in state.calls
+    )
+
+
+def test_explicit_migration_removes_only_owned_deepeval_before_install(installation):
+    root, python, prefix, state = installation
+    state.legacy = str(prefix / "lib/site-packages")
+    dependencies.ensure_backend_dependencies(root, str(python), migrate_legacy=True)
+    commands = [command for command, _ in state.calls]
+    removed = next(command for command in commands if "uninstall" in command)
+    installed = next(command for command in commands if "install" in command)
+    assert removed[removed.index("uninstall") :] == ["uninstall", "--yes", "deepeval"]
+    assert commands.index(removed) < commands.index(installed)
+    assert state.legacy is None
+    assert (prefix / ".agent-smith-requirements-hash").exists()
+
+
+def test_migration_does_not_remove_deepeval_outside_owned_environment(installation):
+    root, python, _, state = installation
+    state.legacy = "/system/site-packages"
+    with pytest.raises(RuntimeError, match="outside the owned"):
+        dependencies.ensure_backend_dependencies(root, str(python), migrate_legacy=True)
+    assert not any("uninstall" in command for command, _ in state.calls)
+
+
+def test_failed_migration_does_not_install_or_stamp_success(installation):
+    root, python, prefix, state = installation
+    state.legacy = str(prefix / "lib/site-packages")
+    state.failure = "uninstall"
+    with pytest.raises(RuntimeError, match="dependencies command failed"):
+        dependencies.ensure_backend_dependencies(root, str(python), migrate_legacy=True)
+    assert not any("install" in command for command, _ in state.calls)
+    assert not (prefix / ".agent-smith-requirements-hash").exists()
+
+
+@pytest.mark.parametrize("failure", [None, "smoke"])
+def test_eval_manifest_verifies_imports_before_stamping_success(installation, failure):
+    root, python, prefix, state = installation
+    (root / "requirements-evals.txt").write_text("deepeval>=4.3.7,<5\n")
+    state.failure = failure
+    if failure:
+        with pytest.raises(RuntimeError, match="dependencies command failed"):
+            dependencies.ensure_backend_dependencies(
+                root, str(python), manifest="requirements-evals.txt"
+            )
+    else:
+        dependencies.ensure_backend_dependencies(
+            root, str(python), manifest="requirements-evals.txt"
+        )
+    commands = [command for command, _ in state.calls]
+    install = next(command for command in commands if "install" in command)
+    assert install[install.index("-r") + 1] == str(root / "requirements-evals.txt")
+    smoke = next(
+        command for command in commands if "import evals.shared.judge" in command[-1]
+    )
+    assert "activate_automated_tests()" in smoke[-1]
+    assert "socket.socket.connect = reject_network" in smoke[-1]
+    assert (
+        next(options for command, options in state.calls if command == smoke)[
+            "capture_output"
+        ]
+        is False
+    )
+    assert (prefix / ".agent-smith-requirements-hash").exists() is (failure is None)
