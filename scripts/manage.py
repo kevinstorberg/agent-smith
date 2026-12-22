@@ -504,8 +504,24 @@ def audit(args: argparse.Namespace, extra: list[str]) -> None:
         suites.append((evaluation_python_executable(), "tests/evaluation/"))
     if not args.skip_lint:
         checked([suites[0][0], "-m", "ruff", "check", "."])
+    filtered = any(
+        option.startswith(("-k", "-m", "--keyword", "--markexpr")) for option in extra
+    )
+    unmatched = []
     for python, target in suites:
-        audit_python_suite(python, target, extra)
+        try:
+            audit_python_suite(python, target, extra)
+        except subprocess.CalledProcessError as error:
+            if (
+                error.returncode != 5
+                or error.cmd != [python, "-m", "pytest", target, "-v", *extra]
+                or not filtered
+                or len(suites) == 1
+            ):
+                raise
+            unmatched.append(error)
+    if len(unmatched) == len(suites):
+        raise unmatched[0]
     if not args.backend_only and not args.evals_only:
         with instance_lock(ROOT, "production"):
             npm = install_frontend()

@@ -141,3 +141,78 @@ def test_evaluation_audit_cli_forwards_failure(monkeypatch, capsys):
     monkeypatch.setattr(manage, "audit_python_suite", suite)
     assert manage.main() == 1
     assert "exit code 2" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "empty_targets",
+    [("tests/",), ("tests/evaluation/",), ("tests/", "tests/evaluation/")],
+)
+def test_default_audit_filters_can_match_either_suite_but_must_match_one(
+    monkeypatch, empty_targets
+):
+    monkeypatch.setattr(manage, "python_executable", lambda: "/app/bin/python")
+    monkeypatch.setattr(
+        manage, "evaluation_python_executable", lambda: "/evals/bin/python"
+    )
+    monkeypatch.setattr(manage, "instance_lock", lambda *_: nullcontext())
+    monkeypatch.setattr(manage, "install_frontend", lambda: "npm")
+    monkeypatch.setattr(manage, "checked", lambda *_, **__: None)
+    targets = []
+
+    def suite(python, target, extra):
+        assert extra == ["-k", "selected_test"]
+        targets.append(target)
+        if target in empty_targets:
+            raise subprocess.CalledProcessError(
+                5, [python, "-m", "pytest", target, "-v", *extra]
+            )
+
+    monkeypatch.setattr(manage, "audit_python_suite", suite)
+    expected = (
+        pytest.raises(subprocess.CalledProcessError)
+        if len(empty_targets) == 2
+        else nullcontext()
+    )
+    with expected:
+        manage.audit(
+            Namespace(backend_only=False, evals_only=False, skip_lint=True),
+            ["-k", "selected_test"],
+        )
+    assert targets == ["tests/", "tests/evaluation/"]
+
+
+@pytest.mark.parametrize("extra", [[], ["-x"], ["-q"]])
+def test_default_unfiltered_audit_rejects_an_empty_suite(monkeypatch, extra):
+    monkeypatch.setattr(manage, "python_executable", lambda: "/app/bin/python")
+    monkeypatch.setattr(
+        manage, "evaluation_python_executable", lambda: "/evals/bin/python"
+    )
+
+    def suite(python, target, options):
+        raise subprocess.CalledProcessError(
+            5, [python, "-m", "pytest", target, "-v", *options]
+        )
+
+    monkeypatch.setattr(manage, "audit_python_suite", suite)
+    with pytest.raises(subprocess.CalledProcessError):
+        manage.audit(
+            Namespace(backend_only=False, evals_only=False, skip_lint=True), extra
+        )
+
+
+def test_default_filtered_audit_preserves_database_process_failure(monkeypatch):
+    monkeypatch.setattr(manage, "python_executable", lambda: "/app/bin/python")
+    monkeypatch.setattr(
+        manage, "evaluation_python_executable", lambda: "/evals/bin/python"
+    )
+
+    def suite(*_):
+        raise subprocess.CalledProcessError(5, ["initdb"])
+
+    monkeypatch.setattr(manage, "audit_python_suite", suite)
+    with pytest.raises(subprocess.CalledProcessError) as raised:
+        manage.audit(
+            Namespace(backend_only=False, evals_only=False, skip_lint=True),
+            ["-k", "synthetic"],
+        )
+    assert raised.value.cmd == ["initdb"]
