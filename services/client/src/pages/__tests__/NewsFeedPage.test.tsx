@@ -122,6 +122,72 @@ async function filterBy(project: string) {
 }
 
 describe('NewsFeedPage', () => {
+  it.each(['x', '😀'])(
+    'counts and posts 300 %s characters after trimming',
+    async (character) => {
+      await renderFeed();
+      fireEvent.change(input(), {
+        target: { value: `  ${character.repeat(300)}  ` },
+      });
+      expect(screen.getByText('300 / 300 characters')).toBeVisible();
+      expect(input()).toHaveAttribute('aria-invalid', 'false');
+      expect(post()).toBeEnabled();
+      fireEvent.click(post());
+      await screen.findByText('Update published.');
+      expect(api.newsFeed.post).toHaveBeenCalledWith(
+        expect.objectContaining({ body: character.repeat(300) }),
+      );
+      expect(screen.getByText('0 / 300 characters')).toBeVisible();
+    },
+  );
+
+  it.each(['x', '😀'])(
+    'preserves an oversized %s draft and blocks click, Enter and direct submission',
+    async (character) => {
+      await renderFeed();
+      const draft = character.repeat(301);
+      fireEvent.change(input(), { target: { value: draft } });
+      expect(screen.getByText('301 / 300 characters')).toBeVisible();
+      expect(input()).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Shorten your update to 300 characters before posting.',
+      );
+      expect(post()).toBeDisabled();
+      fireEvent.click(post());
+      fireEvent.keyDown(input(), { key: 'Enter' });
+      fireEvent.submit(input().closest('form')!);
+      expect(api.newsFeed.post).not.toHaveBeenCalled();
+      expect(input()).toHaveValue(draft);
+
+      fireEvent.change(input(), { target: { value: character.repeat(300) } });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      fireEvent.keyDown(input(), { key: 'Enter' });
+      await screen.findByText('Update published.');
+      expect(api.newsFeed.post).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('keeps oversized dictated text editable and validates the latest speech snapshot', async () => {
+    installSpeechRecognition();
+    await renderFeed();
+    fireEvent.click(screen.getByRole('button', { name: 'Start dictation' }));
+    const engine = FakeSpeechRecognition.instances.at(-1)!;
+    act(() => engine.result([['x'.repeat(301), false]]));
+    expect(screen.getByText('301 / 300 characters')).toBeVisible();
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(api.newsFeed.post).not.toHaveBeenCalled();
+    expect(engine.abort).not.toHaveBeenCalled();
+    expect(input()).toHaveValue('x'.repeat(301));
+
+    act(() => engine.result([['x'.repeat(300), false]]));
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    await screen.findByText('Update published.');
+    expect(api.newsFeed.post).toHaveBeenCalledWith(
+      expect.objectContaining({ body: 'x'.repeat(300) }),
+    );
+    expect(engine.abort).toHaveBeenCalledOnce();
+  });
+
   it('validates a handoff before stopping dictation or submitting its visible text', async () => {
     installSpeechRecognition();
     await renderFeed();

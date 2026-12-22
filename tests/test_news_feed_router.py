@@ -42,7 +42,7 @@ def test_news_feed_user_post_and_replay(client):
         {"body": " "},
         {"body": 1},
         {"body": "nul\0"},
-        {"body": "x" * 8001},
+        {"body": "x" * 301},
         {"body": "Valid", "kind": "handoff"},
         {"body": "Valid", "request_id": False},
     ],
@@ -50,6 +50,19 @@ def test_news_feed_user_post_and_replay(client):
 def test_news_feed_rest_rejects_invalid_posts(client, payload):
     assert client.post("/api/news-feed", json=payload).status_code == 422
     assert client.get("/api/news-feed").json()["items"] == []
+
+
+@pytest.mark.parametrize("character", ["x", "😀"])
+def test_news_feed_rest_body_limit(client, character):
+    response = client.post("/api/news-feed", json={"body": character * 301})
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["ctx"]["max_length"] == 300
+    assert client.get("/api/news-feed").json()["items"] == []
+
+    response = client.post("/api/news-feed", json={"body": f" {character * 300} "})
+    assert response.status_code == 201
+    assert response.json()["body"] == character * 300
+    assert client.get("/api/news-feed").json()["items"] == [response.json()]
 
 
 @pytest.mark.parametrize(

@@ -47,6 +47,9 @@ def news_feed_post(
 ) -> dict[str, Any]:
     """Post progress, a discovery, a claim, a handoff, or completion to the News Feed.
 
+    Keep the body within its character limit: summarize the key change and link
+    to details. Do not split long reports into multiple posts to bypass the limit.
+
     agent must identify the actual calling client (claude, codex, gemini, or smith);
     never impersonate another agent or the user. Identify the work/session in
     the body when several agents use the same client. A claim announces intent,

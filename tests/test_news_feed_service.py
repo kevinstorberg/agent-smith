@@ -145,7 +145,7 @@ def test_news_feed_numbered_pages_count_rows_and_pin_history():
     "changes",
     [
         {"body": " "},
-        {"body": "x" * 8001},
+        {"body": "x" * 301},
         {"body": 12},
         {"body": "nul\0"},
         {"project": "nul\0"},
@@ -165,6 +165,34 @@ def test_news_feed_rejects_bad_updates(changes):
     with pytest.raises(ValidationError):
         service.post_user_update({"body": "Valid", **changes})
     assert service.read_feed()["items"] == []
+
+
+@pytest.mark.parametrize("character", ["x", "😀"])
+@pytest.mark.parametrize("agent", [None, "codex"])
+def test_news_feed_body_limit_applies_before_persistence(character, agent):
+    post = service.post_user_update if agent is None else service.post_agent_update
+    fields = {} if agent is None else {"agent": agent}
+    request_id = str(uuid4())
+    with pytest.raises(ValidationError, match="at most 300 characters"):
+        post({**fields, "body": f"  {character * 301}  ", "request_id": request_id})
+    assert service.read_feed()["items"] == []
+
+    payload = {**fields, "body": f"  {character * 300}  ", "request_id": request_id}
+    saved = post(payload)
+    assert saved["body"] == character * 300
+    assert post(payload) == saved
+    assert service.read_feed()["items"] == [saved]
+
+
+def test_news_feed_preserves_existing_long_posts():
+    saved = service.post_user_update({"body": "Historical post"})
+    legacy_body = "x" * 8000
+    with get_connection() as connection, connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE news_feed_updates SET body = %s WHERE id = %s",
+            (legacy_body, saved["id"]),
+        )
+    assert service.read_feed()["items"] == [{**saved, "body": legacy_body}]
 
 
 @pytest.mark.parametrize(
