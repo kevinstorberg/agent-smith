@@ -22,7 +22,7 @@ opentelemetry-api>=1.46.2,<1.47
 opentelemetry-sdk>=1.46.2,<1.47
 uvicorn[standard]>=0.54.0
 pytest>=8.0
-pytest-asyncio>=1.0
+pytest-asyncio>=1.5.0
 ruff==0.17.8
 anthropic>=2.20.0
 openai>=3.68.0,<4.0
