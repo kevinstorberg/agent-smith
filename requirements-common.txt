@@ -30,4 +30,4 @@ google-generativeai>=0.8.6
 graphviz>=0.21
 boto3[crt]>=1.44.12,<2.0
 aws-bedrock-token-generator==1.1.0
-prometheus-client>=0.26,<1
+prometheus-client>=0.27.0,<1
